@@ -424,8 +424,10 @@ Testy všech příkazů CLI jsou v **`.vscode/tests/test_deska.py`** – ve slo�
 .venv\Scripts\python .vscode\tests\test_deska.py --hw               # + jedna deska z kazde platformy
 .venv\Scripts\python .vscode\tests\test_deska.py --hw --all-boards  # + vsechny pripojene desky
 .venv\Scripts\python .vscode\tests\test_deska.py --hw --only microbit
+.venv\Scripts\python .vscode\tests\test_deska.py --only unit         # jen unit testy (pod 1 s)
 ```
 
+- **Unit testy** (`.vscode/tests/test_deska_unit.py`, standardní `unittest`) volají přímo čisté funkce bez spouštění CLI: masky a pravidla `upload.toml` (`mask_match`, `upload_check`, `upload_dir_check`, `load_upload_rules`, pořadí v `project_walk`, kolize v `board_layout`), zmenšení (`minify_source`, `board_bytes`, `minify_keep`, `minify_exclude`), sloučení programu pro `mpy minify max` (`mp_merge_program`, `mp_max_unused`) a profil desky podle USB (`mp_profile`). Každý test má vlastní dočasný projekt; bez jiného nastavení platí `upload.toml` šablony, takže se zároveň ověřují skutečná pravidla. `test_deska.py` je pouští jako první část; samostatně i `.venv\Scripts\python .vscode\tests\test_deska_unit.py -v`.
 - Test si v dočasné složce vytvoří zkušební projekt: `deska.py` a `upload.toml` z šablony a vygenerované programy a knihovny ve všech složkách (`lib/`, `lib_cpy/`, `lib_mpy/` i balíček). Programy jen vypisují značky přes `print()` – nepotřebují žádný hardware kromě samotné desky.
 - **Bez desky:** nápověda, chybné příkazy a volby, `devices`, `files` pro všechny desky (přesný seznam souborů a cest na desce), chyby v `upload.toml`, kolize jmen, `minify`, `select`, `vscode`, `sim`, `test` a zápis na falešný disk CIRCUITPY (složka na PC): `upload`, `save`, `main`, `wipe`, `setup`, konflikt z gitu.
 - **`--hw`:** na každé testované desce se **nejdřív zazálohuje celý obsah**, pak se projdou příkazy včetně zápisu, `wipe` a `setup`, a nakonec se obsah vrátí a ověří porovnáním obsahu souborů. `reset --hard` běží až po obnově – deska se při něm odpojí z USB a kdyby ji Windows znovu nerozpoznal, má aspoň svůj obsah.

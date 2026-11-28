@@ -2,7 +2,7 @@
 # ============================================================
 # deska.py - nastroj pro praci s deskami s MicroPythonem a CircuitPythonem
 #
-# Verze: 2.6 (2026-11-27)
+# Verze: viz SCRIPT_VERSION a SCRIPT_DATE v oddilu 1 (jen tam, at se nerozchazi)
 #
 # K CEMU TO JE
 #   Jeden soubor, ktery umi nahrat program do desky, spustit ho,
@@ -46,8 +46,20 @@
 #   ODDIL 8  MicroPython - prikazy mpy
 #   ODDIL 9  Napoveda, cteni parametru a hlavni funkce
 #
+# KDE CO HLEDAT (jmena funkci - hledej "def jmeno")
+#   start programu, prikazy      main (oddil 9) -> cp_* (oddil 7), mp_* (oddil 8)
+#   co se nahrava (upload.toml)  load_upload_rules, upload_check, project_walk (oddil 5)
+#   nahravani na desku           cp_upload, cp_save, cp_setup (7); mp_upload, mp_setup (8)
+#   zmenseni (minify)            minify_source, board_bytes (5); minify_cmd (8)
+#   slouceni pro minify max      mp_merge_program, mp_max_unused (5)
+#   simulace a testy na PC       pc_sim, pc_test, pc_sim_board (7)
+#   pripojene desky, profil      collect_devices (6); mp_profile (8)
+#   konzole (REPL), graf         terminal (4); run_plotter (6)
+#   panel ve VS Code             cmd_vscode (6)
+#   Testy: .vscode/tests/test_deska.py (prikazy) a test_deska_unit.py (ciste funkce).
+#
 # CO POTREBUJE
-#   - Python 3.8 nebo novejsi
+#   - Python 3.9 nebo novejsi (3.9 a 3.10 navic knihovnu tomli)
 #   - mpremote   - komunikace s MicroPythonem, obsahuje i pyserial
 #   - matplotlib - jen pro graf (plot)
 #   - circup     - jen pro cpy lib (setup ho neinstaluje)
@@ -936,7 +948,7 @@ def picoed_hw_learn(repl, info):
     return m.group(1), "zjistena"
 
 
-def terminal(ser, on_exit_hint=""):
+def terminal(ser):
     """Jednoduchy terminal: co prijde z desky, vypise; co napises, posle.
     Konec: Ctrl+].  Ctrl+C se posila do desky (prerusi program)."""
     stop = threading.Event()
@@ -3467,11 +3479,6 @@ def mp_guess_profile(opts):
     return "mpy"
 
 
-def mp_is_flat(port):
-    """True, kdyz je na portu deska bez slozek (micro:bit)."""
-    return mp_profile(port) == "microbit"
-
-
 def mp_cp_plan(files, flat):
     """Argumenty pro mpremote (vsechno jednim spojenim, prikazy spojene '+').
     files = cesty NA DESCE (v docasne slozce z mp_stage jsou soubory presne
@@ -3634,7 +3641,7 @@ def mp_failure(text):
 
 
 def mp_layout_tips(profile):
-    return (f"co a proc se nahrava: .\\mpy files" + (" microbit" if profile == "microbit" else ""),
+    return ("co a proc se nahrava: .\\mpy files" +(" microbit" if profile == "microbit" else ""),
             f"pravidla jsou v {rules_rel()}")
 
 

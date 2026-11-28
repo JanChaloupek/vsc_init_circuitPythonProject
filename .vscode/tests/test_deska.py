@@ -8,6 +8,10 @@ studenti nechodi a co se nikdy nenahrava na desku). Spusteni z korene projektu:
     .venv\Scripts\python .vscode\tests\test_deska.py --hw --all-boards
     .venv\Scripts\python .vscode\tests\test_deska.py --hw --only microbit
 
+Nejdriv se pusti unit testy cistych funkci (test_deska_unit.py: masky
+a pravidla nahravani, zmenseni, slouceni programu, profil desky), pak
+testy prikazu. Jen unit testy: --only unit.
+
 Testy si v docasne slozce vytvori zkusebni projekt (deska.py a upload.toml
 z teto sablony + vygenerovane programy a knihovny). Programy jen vypisuji
 znacky pres print() - nepotrebuji zadny hardware krome samotne desky.
@@ -998,12 +1002,36 @@ def hw_tests(proj, all_boards, only):
                 hw_micropython(proj, dev, kind)
 
 
+def unit_tests():
+    """Unit testy cistych funkci (test_deska_unit.py) - kazdy test jako jedna kontrola."""
+    import unittest
+    R.start("Unit testy cistych funkci (test_deska_unit.py)")
+    sys.path.insert(0, str(HERE))
+    import test_deska_unit
+
+    def flat(suite):
+        for t in suite:
+            yield from flat(t) if isinstance(t, unittest.TestSuite) else [t]
+
+    tests = list(flat(unittest.defaultTestLoader.loadTestsFromModule(test_deska_unit)))
+    res = unittest.TestResult()
+    unittest.TestSuite(tests).run(res)
+    bad = {t.id(): tb for t, tb in res.failures + res.errors}
+    skipped = {t.id(): why for t, why in res.skipped}
+    for t in tests:
+        name = t.id().removeprefix("test_deska_unit.")
+        if t.id() in skipped:
+            R.skip(name, skipped[t.id()])
+        else:
+            R.check(name, t.id() not in bad, bad.get(t.id(), ""))
+
+
 def main():
     ap = argparse.ArgumentParser(description="Testy prikazu deska.py (cpy, mpy)")
     ap.add_argument("--hw", action="store_true", help="testovat i na pripojenych deskach (se zalohou a obnovou)")
     ap.add_argument("--all-boards", action="store_true", help="vsechny pripojene desky, ne jen jednu z kazde platformy")
-    ap.add_argument("--only", nargs="*", choices=("offline", "cpy", "pico", "microbit"),
-                    help="jen nektere casti (offline = testy bez desky)")
+    ap.add_argument("--only", nargs="*", choices=("unit", "offline", "cpy", "pico", "microbit"),
+                    help="jen nektere casti (unit = ciste funkce, offline = prikazy bez desky)")
     args = ap.parse_args()
     only = set(args.only or [])
     t0 = time.monotonic()
@@ -1011,10 +1039,12 @@ def main():
     proj = make_project(tmp / "projekt")
     print(f"Zkusebni projekt: {proj}")
     try:
+        if not only or "unit" in only:
+            unit_tests()
         if not only or "offline" in only:
             offline_tests(proj)
         if args.hw:
-            hw_tests(proj, args.all_boards, only - {"offline"})
+            hw_tests(proj, args.all_boards, only - {"unit", "offline"})
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
     print()
