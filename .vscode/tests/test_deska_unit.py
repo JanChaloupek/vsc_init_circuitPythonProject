@@ -647,7 +647,7 @@ class SeriesBufferTest(unittest.TestCase):
         b = D.SeriesBuffer()
         for v in ([10.0], [20.0], [30.0]):
             b.add(v)
-        self.assertEqual(list(b.x), [0.0, 1.0, 2.0])
+        self.assertEqual(list(b.x), [1.0, 2.0, 3.0])          # 1., 2., 3. mereni
         self.assertEqual([list(s) for s in b.ys], [[10.0, 20.0, 30.0]])
 
     def test_prvni_cislo_je_osa_x(self):
@@ -707,8 +707,8 @@ class SeriesBufferXTest(unittest.TestCase):
     def test_x_1_je_vychozi_chovani(self):
         b = D.SeriesBuffer(x_col=1)
         b.add([0.0, 5.0])
-        b.add([9.0])                                    # jedno cislo: osa X = poradi
-        self.assertEqual(list(b.x), [0.0, 1.0])
+        b.add([9.0])                                    # jedno cislo: osa X = poradi (2. mereni)
+        self.assertEqual(list(b.x), [0.0, 2.0])
 
     def test_plot_reader_pocita_jen_body(self):
         r = D.PlotReader(D.SeriesBuffer(x_col=2))
@@ -869,6 +869,15 @@ class PlotViewTest(unittest.TestCase):
         self.assertEqual([p.get_ylabel() for p in v.panels], ["a", "b"])
         self.assertEqual(len(v.lines[0].get_xdata()), 2)
 
+    def test_jedno_cislo_osa_x_poradi_mereni(self):
+        v = self.view(data=b"42\r\n43\r\n")
+        self.assertEqual(v.panels[0].get_xlabel(), "poradi mereni")    # ne "1. cislo ... (cas)"
+        self.assertEqual(list(v.lines[0].get_xdata()), [1.0, 2.0])
+        v.reader.feed(b"#plot: teplota [C]\r\n")
+        v.refresh()
+        self.assertEqual(v.panels[0].get_xlabel(), "poradi mereni")    # jmeno patri krivce
+        self.assertEqual(v.lines[0].get_label(), "teplota [C]")
+
     def test_zavislost_tecky(self):
         v = self.view(x_col=2)
         self.assertEqual(v.lines[0].get_linestyle(), "None")
@@ -909,7 +918,7 @@ class PlotReaderTest(unittest.TestCase):
         r.feed(b"x" * (D.PlotReader.MAX_PENDING + 1))
         self.assertEqual(r.pending, b"")
         self.assertEqual(r.feed(b"7\n"), 1)
-        self.assertEqual(self.body(r), [(0.0, 7.0)])
+        self.assertEqual(self.body(r), [(1.0, 7.0)])
 
 
 # ------------------------------------------------------------
