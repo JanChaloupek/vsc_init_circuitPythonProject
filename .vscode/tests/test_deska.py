@@ -106,6 +106,13 @@ class FalesnyCas(unittest.TestCase):
         self.assertEqual(datetime.datetime(2026, 1, 2).strftime("%Y-%m-%d"), "2026-01-02")
         self.assertIsInstance(time.perf_counter(), float)
 
+    def test_sleep_zaokrouhluje_a_odmitne_zaporny_cas(self):
+        time.sleep(0.29)                                 # 0.28999... -> 290 ms, ne 289
+        self.assertEqual(adafruit_ticks.ticks_ms(), 290)
+        with self.assertRaises(ValueError):
+            time.sleep(-0.01)
+        self.assertEqual(adafruit_ticks.ticks_ms(), 290)  # cas se nevratil
+
 
 if __name__ == "__main__":
     unittest.main()
@@ -296,6 +303,20 @@ def sha_tree(root, skip=()):
         if p.is_file() and rel.split("/")[0] not in skip:
             out[rel] = hashlib.sha256(p.read_bytes()).hexdigest()
     return out
+
+
+def priklad_graf_tests(copy):
+    """Priklad z docs/Graf.md (docs/priklady/graf_motor.py) funguje, jak navod popisuje:
+    student ho zkopiruje do code.py a test do pc/tests."""
+    priklady = copy / "docs" / "priklady"
+    shutil.copy(priklady / "graf_motor.py", copy / "code.py")
+    shutil.copy(priklady / "test_graf_motor.py", copy / "pc" / "tests" / "test_graf_motor.py")
+    rc, out = run(copy, "cpy", "test", "test_graf_motor", timeout=120)
+    R.check("priklad docs/priklady/graf_motor.py: jeho testy prochazi (cpy test)",
+            rc == 0 and "Vsechny testy prosly (12)" in out, out)
+    rc, out = run(copy, "cpy", "files")
+    R.check("priklad: na desku jde code.py, docs/ ne", rc == 0 and "code.py" in files_listing(out)
+            and not any(f.startswith("docs/") for f in files_listing(out)), out)
 
 
 def coverage_tests(copy):
@@ -517,9 +538,11 @@ def offline_tests(proj):
     # falesny time CircuitPythonu: monotonic podle simulovaneho casu, datum
     (proj / "pc" / "tests" / "test_falesny_cas.py").write_text(FAKE_TIME_TESTS, encoding="utf-8")
     rc, out = run(proj, "cpy", "test", "test_falesny_cas", timeout=120)
-    R.check("cpy test: falesny time (monotonic, localtime, mktime, datetime)",
-            rc == 0 and "Vsechny testy prosly (7)" in out, out)
+    R.check("cpy test: falesny time (monotonic, localtime, mktime, datetime, sleep)",
+            rc == 0 and "Vsechny testy prosly (8)" in out, out)
     (proj / "pc" / "tests" / "test_falesny_cas.py").unlink()
+    rc, out = run(proj, "mpy", "plot", "--x=0", timeout=60)
+    R.check("mpy plot --x=0 -> chyba volby driv, nez se hleda deska", rc == 1 and "Volba --x" in out, out)
     (proj / "sim_cas.py").write_text(
         "import time\n"
         "a = time.monotonic()\n"
@@ -537,6 +560,7 @@ def offline_tests(proj):
             rc, out = run(copy, tool, "test", timeout=120)
             R.check(f"{tool} test (unit testy sablony z pc/)", rc == 0 and "testy prosly" in out, out)
         coverage_tests(copy)
+        priklad_graf_tests(copy)
     finally:
         shutil.rmtree(copy, ignore_errors=True)
     rc, out = run(proj, "cpy", "lib", "list", env={"CIRCUITPY_PATH": str(proj)})

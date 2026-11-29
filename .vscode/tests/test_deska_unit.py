@@ -2,7 +2,9 @@ r"""Unit testy cistych funkci .vscode/deska.py (bez desky, bez spousteni CLI).
 
 Pro spravce sablony. Testuji se funkce s nejvic logikou, ktere nepotrebuji
 hardware: masky a pravidla nahravani (upload.toml), zmenseni zdrojaku,
-slouceni programu pro mpy minify max a vyber profilu desky podle USB.
+slouceni programu pro mpy minify max, vyber profilu desky podle USB,
+data grafu (parse_values, SeriesBuffer, PlotReader), soubory pro pokryti
+kodu a otevirani prohlizece.
 
 Spousti je i test_deska.py (cast "unit"). Samostatne z korene projektu:
 
@@ -19,6 +21,7 @@ import contextlib
 import importlib.util
 import io
 import json
+import math
 import shutil
 import sys
 import tempfile
@@ -614,6 +617,299 @@ class ProfileTest(unittest.TestCase):
         self.assertEqual(D.mp_profile("COM7"), "mpy")
         self.assertEqual(D.mp_profile("COM99"), "mpy")
         self.assertEqual(D.mp_profile(None), "mpy")
+
+
+# ------------------------------------------------------------
+# Graf (cpy plot / mpy plot): radky z desky -> cisla -> krivky
+# ------------------------------------------------------------
+class ParseValuesTest(unittest.TestCase):
+    def test_cisla_oddelena_carkou_strednikem_mezerou(self):
+        self.assertEqual(D.parse_values("1.5, 20, 30"), [1.5, 20.0, 30.0])
+        self.assertEqual(D.parse_values("1;2 3"), [1.0, 2.0, 3.0])
+        self.assertEqual(D.parse_values("1,,2"), [1.0, 2.0])
+        self.assertEqual(D.parse_values("-1e3, 0.5"), [-1000.0, 0.5])
+
+    def test_ntice_a_seznam_z_print(self):
+        self.assertEqual(D.parse_values("(1, 2)"), [1.0, 2.0])         # print((a, b))
+        self.assertEqual(D.parse_values("[3, 4]"), [3.0, 4.0])         # print([a, b])
+
+    def test_konec_radku_z_desky(self):
+        self.assertEqual(D.parse_values("  7\r"), [7.0])
+
+    def test_text_neni_bod_grafu(self):
+        for radek in ("", "   ", "Ahoj svete", "teplota: 20", "1, abc", "code.py output:"):
+            with self.subTest(radek=radek):
+                self.assertIsNone(D.parse_values(radek))
+
+
+class SeriesBufferTest(unittest.TestCase):
+    def test_jedno_cislo_osa_x_je_poradi(self):
+        b = D.SeriesBuffer()
+        for v in ([10.0], [20.0], [30.0]):
+            b.add(v)
+        self.assertEqual(list(b.x), [0.0, 1.0, 2.0])
+        self.assertEqual([list(s) for s in b.ys], [[10.0, 20.0, 30.0]])
+
+    def test_prvni_cislo_je_osa_x(self):
+        b = D.SeriesBuffer()
+        b.add([0.5, 1.0, 2.0])
+        b.add([1.0, 3.0, 4.0])
+        self.assertEqual(list(b.x), [0.5, 1.0])
+        self.assertEqual([list(s) for s in b.ys], [[1.0, 3.0], [2.0, 4.0]])
+
+    def test_nova_krivka_a_chybejici_hodnota(self):
+        b = D.SeriesBuffer()
+        b.add([0.0, 1.0])
+        b.add([1.0, 2.0, 5.0])          # nova krivka - drive body nemela
+        b.add([2.0, 3.0])               # druha krivka tentokrat chybi
+        prvni, druha = (list(s) for s in b.ys)
+        self.assertEqual(prvni, [1.0, 2.0, 3.0])
+        self.assertTrue(math.isnan(druha[0]) and math.isnan(druha[2]))
+        self.assertEqual(druha[1], 5.0)
+
+    def test_jen_poslednich_max_points(self):
+        b = D.SeriesBuffer(max_points=3)
+        for i in range(5):
+            b.add([float(i), float(i * 10)])
+        self.assertEqual(list(b.x), [2.0, 3.0, 4.0])
+        self.assertEqual(list(b.ys[0]), [20.0, 30.0, 40.0])
+
+    def test_legenda_podle_poradi_cisla_na_radku(self):
+        b = D.SeriesBuffer()
+        b.add([0.0, 1.0, 2.0])
+        self.assertEqual(b.cols, [2, 3])                 # cas je 1. cislo, krivky 2. a 3.
+        b = D.SeriesBuffer()
+        b.add([7.0])
+        self.assertEqual(b.cols, [1])                    # jedno cislo: osa X = poradi
+
+
+class SeriesBufferXTest(unittest.TestCase):
+    """plot --x=N: zavislost jedne hodnoty na druhe (napr. rychlost podle PWM)."""
+
+    def test_osa_x_je_druhe_cislo(self):
+        b = D.SeriesBuffer(x_col=2)
+        b.add([0.05, 100.0, 46.0])      # cas, PWM, rychlost
+        b.add([0.10, 120.0, 61.0])
+        self.assertEqual(list(b.x), [100.0, 120.0])     # PWM
+        self.assertEqual(b.cols, [1, 3])                # krivky: cas a rychlost
+        self.assertEqual(list(b.ys[1]), [46.0, 61.0])
+
+    def test_osa_x_je_posledni_cislo(self):
+        b = D.SeriesBuffer(x_col=3)
+        self.assertTrue(b.add([1.0, 2.0, 3.0]))
+        self.assertEqual((list(b.x), b.cols), ([3.0], [1, 2]))
+
+    def test_kratky_radek_se_preskoci(self):
+        b = D.SeriesBuffer(x_col=2)
+        self.assertFalse(b.add([5.0]))                  # neni 2. cislo
+        self.assertEqual((b.count, list(b.x)), (0, []))
+
+    def test_x_1_je_vychozi_chovani(self):
+        b = D.SeriesBuffer(x_col=1)
+        b.add([0.0, 5.0])
+        b.add([9.0])                                    # jedno cislo: osa X = poradi
+        self.assertEqual(list(b.x), [0.0, 1.0])
+
+    def test_plot_reader_pocita_jen_body(self):
+        r = D.PlotReader(D.SeriesBuffer(x_col=2))
+        self.assertEqual(r.feed(b"1\r\n0.05, 100, 46\r\nAhoj\r\n"), 1)
+
+    def test_jen_vybrana_cisla(self):
+        b = D.SeriesBuffer(x_col=2, y_cols=[3])         # --x=2 --y=3: rychlost podle PWM
+        b.add([0.05, 100.0, 46.0])
+        self.assertEqual((list(b.x), b.cols, list(b.ys[0])), ([100.0], [3], [46.0]))
+        self.assertFalse(b.add([0.10, 120.0]))           # radek bez 3. cisla - neni bod
+
+    def test_vyber_cisel_v_case(self):
+        b = D.SeriesBuffer(y_cols=[3])                  # osa X cas, jen 3. cislo
+        b.add([0.0, 100.0, 46.0, 7.0])
+        self.assertEqual(b.cols, [3])
+
+
+class PlotNamesTest(unittest.TestCase):
+    """Nepovinna jmena hodnot: radek '#plot: cas, PWM, rychlost'."""
+
+    def test_radek_se_jmeny(self):
+        self.assertEqual(D.parse_names("#plot: cas [s], PWM, rychlost [mm/s]"),
+                         ["cas [s]", "PWM", "rychlost [mm/s]"])
+        self.assertEqual(D.parse_names("  # PLOT :a;b\r"), ["a", "b"])     # velikost, mezery, strednik
+        self.assertIsNone(D.parse_names("#graf: a, b"))                     # ceska znacka neni
+        self.assertEqual(D.parse_names("#plot: cas, , rychlost"), ["cas", "", "rychlost"])
+
+    def test_jiny_radek_neni_jmena(self):
+        for radek in ("plot: a, b", "# komentar", "Stiskni A", "1, 2, 3", "#ploty: a"):
+            with self.subTest(radek=radek):
+                self.assertIsNone(D.parse_names(radek))
+
+    def test_dlouhe_jmeno_se_zkrati(self):
+        self.assertEqual(len(D.parse_names("#plot: " + "x" * 100)[0]), D.PLOT_NAME_MAX)
+
+    def test_popisek(self):
+        jmena = ["cas", "", "rychlost"]
+        self.assertEqual(D.plot_label(jmena, 1, "1. cislo"), "cas")
+        self.assertEqual(D.plot_label(jmena, 2, "2. cislo"), "2. cislo")   # prazdne jmeno
+        self.assertEqual(D.plot_label(jmena, 4, "4. cislo"), "4. cislo")   # jmeno chybi
+        self.assertEqual(D.plot_label([], 3, "3. cislo"), "3. cislo")
+
+    def test_jmena_kdykoliv_a_znovu(self):
+        r = D.PlotReader()
+        self.assertEqual(r.feed(b"0.0, 1, 2\r\n"), 1)                      # nejdriv bez jmen
+        self.assertEqual((r.names, r.names_version), ([], 0))
+        self.assertEqual(r.feed(b"#plot: cas, PWM, rychlost\r\n0.1, 3, 4\r\n"), 1)
+        self.assertEqual((r.label(3, "3. cislo"), r.names_version), ("rychlost", 1))
+        r.feed(b"#plot: cas, PWM, rychlost\r\n")                          # stejna jmena
+        self.assertEqual(r.names_version, 1)
+        r.feed(b"#plot: t, pwm, v [mm/s]\r\n")                            # prepsani
+        self.assertEqual((r.label(3, "3. cislo"), r.names_version), ("v [mm/s]", 2))
+        self.assertEqual(r.buf.count, 2)                                   # jmena nejsou body
+
+    def test_jmena_rozdelena_mezi_cteni(self):
+        r = D.PlotReader()
+        r.feed(b"#plot: ca")
+        r.feed(b"s, PWM\r\n")
+        self.assertEqual(r.names, ["cas", "PWM"])
+
+
+class PlotXOptionTest(unittest.TestCase):
+    def opts(self, *argv):
+        return D.parse_args("cpy", ["plot", *argv])
+
+    def test_volba_x(self):
+        self.assertIsNone(D.plot_x_col(self.opts()))
+        self.assertEqual(D.plot_x_col(self.opts("--x=2")), 2)
+        self.assertEqual(D.plot_x_col(self.opts("--x=1")), 1)
+
+    def test_chybna_volba_x(self):
+        for arg in ("--x", "--x=0", "--x=1.5", "--x=-2", "--x=PWM"):
+            with self.subTest(arg=arg), self.assertRaises(D.CpyError) as ctx:
+                D.plot_x_col(self.opts(arg))
+            self.assertIn("--x", str(ctx.exception))
+
+    def test_volba_y(self):
+        self.assertIsNone(D.plot_y_cols(self.opts()))
+        self.assertEqual(D.plot_y_cols(self.opts("--y=3"), 2), [3])
+        self.assertEqual(D.plot_y_cols(self.opts("--y=1,3"), 2), [1, 3])
+        self.assertEqual(D.plot_y_cols(self.opts("--y=2")), [2])
+
+    def test_chybna_volba_y(self):
+        for arg, x in (("--y", None), ("--y=0", None), ("--y=a", None), ("--y=,", None),
+                       ("--y=1", None), ("--y=2", 2)):         # osa X nemuze byt krivkou
+            with self.subTest(arg=arg, x=x), self.assertRaises(D.CpyError) as ctx:
+                D.plot_y_cols(self.opts(arg), x)
+            self.assertIn("--y", str(ctx.exception))
+
+    def test_volby_y2_a_split(self):
+        self.assertEqual(D.plot_options(self.opts()), (None, None, None, False))
+        self.assertEqual(D.plot_options(self.opts("--y2=3")), (None, None, [3], False))
+        self.assertEqual(D.plot_options(self.opts("--x=2", "--y=1", "--y2=3")), (2, [1], [3], False))
+        self.assertEqual(D.plot_options(self.opts("--split")), (None, None, None, True))
+
+    def test_chybne_kombinace(self):
+        for argv, text in ((("--y2",), "--y2"), (("--y2=1",), "osa X"),
+                           (("--y2=3", "--split"), "--split"),
+                           (("--y=2,3", "--y2=3"), "jen na jedne ose")):
+            with self.subTest(argv=argv), self.assertRaises(D.CpyError) as ctx:
+                D.plot_options(self.opts(*argv))
+            self.assertIn(text, str(ctx.exception))
+
+
+try:
+    import matplotlib
+    matplotlib.use("Agg")                       # bez okna
+    from matplotlib.figure import Figure
+    HAS_MPL = True
+except ImportError:
+    HAS_MPL = False
+
+
+@unittest.skipUnless(HAS_MPL, "chybi matplotlib (setup.bat)")
+class PlotViewTest(unittest.TestCase):
+    """Kresleni grafu (PlotView) bez okna a bez desky: osy, panely, popisky."""
+
+    DATA = b"#plot: cas [s], PWM, rychlost [m/s]\r\n0.0, 0, 0.0\r\n0.05, 200, 0.12\r\n"
+
+    def view(self, data=DATA, **kw):
+        r = D.PlotReader(D.SeriesBuffer(x_col=kw.get("x_col")))
+        v = D.PlotView(Figure(), r, **kw)
+        r.feed(data)
+        v.refresh()
+        return v
+
+    def test_jedna_osa_se_jmeny(self):
+        v = self.view()
+        self.assertEqual(len(v.panels), 1)
+        self.assertIsNone(v.ax2)
+        self.assertEqual([ln.get_label() for ln in v.lines], ["PWM", "rychlost [m/s]"])
+        self.assertEqual(v.panels[0].get_xlabel(), "cas [s]")
+
+    def test_prava_osa_y2(self):
+        v = self.view(y2_cols=[3])
+        self.assertIsNotNone(v.ax2)
+        self.assertIs(v.lines[0].axes, v.panels[0])               # PWM vlevo
+        self.assertIs(v.lines[1].axes, v.ax2)                      # rychlost vpravo
+        self.assertEqual(v.lines[1].get_label(), "rychlost [m/s] (prava osa)")
+        self.assertEqual(v.lines[1].get_linestyle(), "--")
+        self.assertNotEqual(v.lines[0].get_color(), v.lines[1].get_color())
+        self.assertEqual((v.panels[0].get_ylabel(), v.ax2.get_ylabel()), ("PWM", "rychlost [m/s]"))
+        self.assertAlmostEqual(v.ax2.get_ylim()[1], 0.12, delta=0.02)  # vlastni meritko
+        self.assertGreater(v.panels[0].get_ylim()[1], 150)
+
+    def test_panely_split(self):
+        v = self.view(split=True)
+        self.assertEqual(len(v.panels), 2)
+        self.assertEqual([p.get_ylabel() for p in v.panels], ["PWM", "rychlost [m/s]"])
+        self.assertEqual(v.panels[-1].get_xlabel(), "cas [s]")
+        self.assertEqual([ln.axes for ln in v.lines], v.panels)
+
+    def test_nova_krivka_a_prejmenovani_za_behu(self):
+        v = self.view(data=b"0.0, 1\r\n", split=True)
+        self.assertEqual(len(v.panels), 1)
+        v.reader.feed(b"0.1, 2, 3\r\n#plot: t, a, b\r\n")         # pribyla krivka, prisla jmena
+        v.refresh()
+        self.assertEqual([p.get_ylabel() for p in v.panels], ["a", "b"])
+        self.assertEqual(len(v.lines[0].get_xdata()), 2)
+
+    def test_zavislost_tecky(self):
+        v = self.view(x_col=2)
+        self.assertEqual(v.lines[0].get_linestyle(), "None")
+        self.assertEqual(v.panels[0].get_xlabel(), "PWM")
+
+
+class PlotReaderTest(unittest.TestCase):
+    def body(self, r):
+        return list(zip(r.buf.x, *r.buf.ys))
+
+    def test_radek_rozdeleny_mezi_dve_cteni(self):
+        r = D.PlotReader()
+        self.assertEqual(r.feed(b"1, 2"), 0)            # radek jeste neni cely
+        self.assertEqual(r.feed(b"0\r\n3, 4\r\n5,"), 2)
+        self.assertEqual(self.body(r), [(1.0, 20.0), (3.0, 4.0)])
+        self.assertEqual(r.feed(b" 6\r\n"), 1)
+        self.assertEqual(self.body(r)[-1], (5.0, 6.0))
+
+    def test_text_mezi_cisly_se_preskoci(self):
+        r = D.PlotReader()
+        self.assertEqual(r.feed(b"code.py output:\r\nAhoj\r\n1, 2\r\n>>> \r\n"), 1)
+
+    def test_titulek_terminalu_rozdeleny_mezi_cteni(self):
+        r = D.PlotReader()
+        r.feed(b"\x1b]0;\xf0\x9f\x90\x8dcode.py | 9.2")
+        self.assertEqual(r.feed(b".7\x1b\\1, 2\r\n"), 1)
+        self.assertEqual(self.body(r), [(1.0, 2.0)])
+
+    def test_sekvence_kurzoru_rozdelena_mezi_cteni(self):
+        # ESC [ 2 K (smaz radek) rozdeleny mezi dve cteni - drive se bod ztratil
+        r = D.PlotReader()
+        r.feed(b"\x1b[2")
+        self.assertEqual(r.feed(b"K5, 6\r\n"), 1)
+        self.assertEqual(self.body(r), [(5.0, 6.0)])
+
+    def test_radek_bez_konce_se_zahodi(self):
+        r = D.PlotReader()
+        r.feed(b"x" * (D.PlotReader.MAX_PENDING + 1))
+        self.assertEqual(r.pending, b"")
+        self.assertEqual(r.feed(b"7\n"), 1)
+        self.assertEqual(self.body(r), [(0.0, 7.0)])
 
 
 # ------------------------------------------------------------

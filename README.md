@@ -5,6 +5,7 @@ Podrobné návody:
 - 📙 **[Návod: Práce s CircuitPythonem (GUI & CLI)](docs/CircuitPython.md)**
 - 🟦 **[MicroPython na BBC micro:bitu: jak se chová a na co si dát pozor](docs/MicroBit.md)**
 - 🔧 **[Jak fungují nástroje mpy a cpy (pro zvědavé a pro správce projektu)](docs/Nastroje.md)**
+- 📈 **[Graf hodnot z desky: průběh v čase, závislost X/Y, jména hodnot (cpy plot, mpy plot)](docs/Graf.md)**
 
 Tento repozitář obsahuje výchozí připravenou strukturu pro vývoj v **CircuitPythonu** (desky Pico:ed v1 a v2) i **MicroPythonu** (Pico:ed v2, BBC micro:bit a Raspberry Pi Pico) v editoru **Visual Studio Code**.
 
@@ -48,7 +49,7 @@ Simulace i testy používají **stejný falešný hardware** – co ukazuje simu
 | **`code.py`** | výchozí program pro **CircuitPython** (blikání LED, nápis na displeji) |
 | **`main.py`** | výchozí program pro **MicroPython** |
 | **`settings.toml`** | nastavení pro **CircuitPython** (vlastní hodnoty pro program přes `os.getenv()`, Wi-Fi, …); v kurzu zatím nepoužíváme – obsahuje jen komentáře s vysvětlením |
-| **`docs/`** | podrobné návody: `CircuitPython.md`, `MicroPython.md`, `MicroBit.md`, `Nastroje.md` (na desku se nenahrávají) |
+| **`docs/`** | podrobné návody: `CircuitPython.md`, `MicroPython.md`, `MicroBit.md`, `Nastroje.md`, `Graf.md`; příklady k návodům v `docs/priklady` (na desku se nenahrávají) |
 | **`lib/`** | společné knihovny pro CircuitPython i MicroPython (na desce ve složce `/lib`) – popis všech tří složek je v [lib/README.md](lib/README.md) |
 | **`lib_cpy/`** | knihovny jen pro CircuitPython (na desce také `/lib`) |
 | **`lib_mpy/`** | knihovny jen pro MicroPython na Picu / Pico:edu (na desce `/lib`); `picoed_v2_lib/` je knihovna pro Pico:ed v2 (displej, tlačítka, LED, bzučák, ultrazvuk). Na BBC micro:bit se knihovny ze složek nenahrávají. |
