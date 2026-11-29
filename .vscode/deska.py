@@ -53,6 +53,7 @@
 #   zmenseni (minify)            minify_source, board_bytes (5); minify_cmd (8)
 #   slouceni pro minify max      mp_merge_program, mp_max_unused (5)
 #   simulace a testy na PC       pc_sim, pc_test, pc_sim_board (7)
+#   pokryti kodu testy           pc_coverage_files, pc_coverage_start/_report, pc_open_browser (7)
 #   pripojene desky, profil      collect_devices (6); mp_profile (8)
 #   konzole (REPL), graf         terminal (4); run_plotter (6)
 #   panel ve VS Code             cmd_vscode (6)
@@ -62,6 +63,7 @@
 #   - Python 3.9 nebo novejsi (3.9 a 3.10 navic knihovnu tomli)
 #   - mpremote   - komunikace s MicroPythonem, obsahuje i pyserial
 #   - matplotlib - jen pro graf (plot)
+#   - coverage   - jen pro pokryti kodu testy (test --coverage)
 #   - circup     - jen pro cpy lib (setup ho neinstaluje)
 #   Knihovny instaluje setup.bat / setup.sh do virtualniho prostredi
 #   .venv v koreni projektu (jen pro tento projekt, systemovy Python
@@ -83,8 +85,8 @@ from collections import deque
 from pathlib import Path
 
 SCRIPT_NAME = "deska.py"
-SCRIPT_VERSION = "2.8"
-SCRIPT_DATE = "2026-11-28"
+SCRIPT_VERSION = "2.9"
+SCRIPT_DATE = "2026-11-29"
 
 
 # ============================================================
@@ -3148,8 +3150,8 @@ def cp_select(board, opts):
 # (testy code.py) a pc/tests_mpy (testy main.py).
 PC_DIR = PROJECT / "pc"
 FAKE_MODULES = {
-    # Poradi je dulezite (stejne jako run_test.py v 3-SW_GIT): falesny time
-    # potrebuje adafruit_ticks, picoed potrebuje board, digitalio a busio.
+    # Poradi je dulezite: falesny time potrebuje adafruit_ticks,
+    # picoed potrebuje board, digitalio a busio.
     "cpy": ["adafruit_ticks", "time", "board", "digitalio", "analogio",
             "busio", "pwmio", "neopixel", "picoed"],
     # utime = time MicroPythonu (sleep_ms, ticks_ms, ...). Moduly desky (machine
@@ -3250,8 +3252,86 @@ def pc_sim(platforma, opts):
         konzole.zastav()
 
 
+def pc_coverage_files(platforma):
+    """Soubory .py, jejichz pokryti meri test --coverage: to, co jde podle
+    upload.toml na desku (program, moduly v koreni, knihovny) - ne pc/.
+    MicroPython: soubory pro Pico i pro micro:bit (testy bezi na obou)."""
+    profily = ("cpy",) if platforma == "cpy" else ("pico", "microbit")
+    return sorted({rel for p in profily for rel in project_files(p) if rel.lower().endswith(".py")},
+                  key=str.lower)
+
+
+def pc_coverage_start(platforma):
+    """Zacne merit pokryti kodu (knihovna coverage). Musi bezet PRED
+    pc_hardware: coverage si tak vezme skutecny modul time, ne falesny."""
+    try:
+        import coverage
+    except ImportError:
+        raise missing_lib("coverage", " (pokryti kodu testy: test --coverage)") from None
+    soubory = pc_coverage_files(platforma)
+    if not soubory:
+        raise CpyError("Neni co merit: na desku nejde zadny soubor .py (viz .\\cpy files).")
+    # data_file=None: vysledek jen v pameti, v projektu nevznikne soubor .coverage
+    cov = coverage.Coverage(data_file=None, include=[str(PROJECT / rel) for rel in soubory])
+    cov.start()
+    cov.deska_soubory = soubory
+    return cov
+
+
+def pc_coverage_report(cov, cas, html):
+    """Ukonci mereni a vypise pokryti po souborech (+ HTML do htmlcov/)."""
+    cov.stop()
+    sys.modules["time"] = cas           # report uz se skutecnym casem
+    # Soubory, ktere zadny test ani nenacetl, by coverage vynechal - pridaji
+    # se s 0 %, aby bylo videt, ze k nim test chybi (napr. code.py bez testu).
+    data = cov.get_data()
+    zmerene = {os.path.normcase(f) for f in data.measured_files()}
+    nenactene = [str(PROJECT / rel) for rel in cov.deska_soubory
+                 if os.path.normcase(str(PROJECT / rel)) not in zmerene]
+    if nenactene and zmerene:
+        data.touch_files(nenactene)
+    line()
+    say("Pokryti kodu testy (kolik radku programu a knihoven testy spustily):", "info")
+    puvodni = os.getcwd()
+    os.chdir(PROJECT)                   # cesty v tabulce od korene projektu
+    try:
+        try:
+            celkem = cov.report(file=sys.stdout, show_missing=True, skip_empty=True)
+        except Exception as e:          # coverage.exceptions.NoDataError: testy nic nespustily
+            warn(f"pokryti nejde zmerit: {e}")
+            return
+        say(f"Celkem {celkem:.0f} % (Missing = radky, ktere zadny test nespustil).", "done")
+        if html:
+            cil = PROJECT / "htmlcov"
+            cov.html_report(directory=str(cil), title=f"Pokryti kodu testy - {PROJECT.name}")
+            uri = (cil / "index.html").as_uri()
+            say(f"Prehled s obarvenym kodem: {uri}", "done")
+            if pc_open_browser(uri):
+                say("   (otevren v prohlizeci; cervene radky zadny test nespustil)")
+            else:
+                say("   (otevri v prohlizeci; cervene radky zadny test nespustil)")
+    finally:
+        os.chdir(puvodni)
+
+
+def pc_open_browser(uri):
+    """Otevre stranku ve vychozim prohlizeci - jen kdyz prikaz spustil clovek
+    v terminalu (ne testy, ne presmerovany vystup). Na Linuxu jen v grafickem
+    prostredi: bez nej by webbrowser mohl spustit textovy prohlizec v terminalu."""
+    if not sys.stdout.isatty():
+        return False
+    if sys.platform.startswith("linux") and not (os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY")):
+        return False
+    import webbrowser
+    try:
+        return webbrowser.open(uri)
+    except Exception:       # zadny prohlizec, chyba systemu - stranka se otevre rucne
+        return False
+
+
 def pc_test(platforma, opts):
-    """Unit testy z pc/tests (cpy) nebo pc/tests_mpy (mpy) na PC s falesnym hardwarem."""
+    """Unit testy z pc/tests (cpy) nebo pc/tests_mpy (mpy) na PC s falesnym hardwarem.
+    --coverage navic zmeri pokryti kodu testy, --html i s prehledem v htmlcov/."""
     jmeno, entry, slozka = PC_PLATFORMS[platforma]
     tests_dir = PC_DIR / slozka
     if not tests_dir.is_dir():
@@ -3259,6 +3339,9 @@ def pc_test(platforma, opts):
     pattern = opts.args[0] if opts.args else "test*.py"
     if not pattern.endswith(".py"):
         pattern += "*.py" if not pattern.endswith("*") else ".py"
+    html = opts.has("html")
+    cov = pc_coverage_start(platforma) if opts.has("coverage") or html else None
+    import time as cas                  # skutecny time - pc_hardware ho nahradi falesnym
     rezim = pc_hardware("test", platforma)
     import unittest
     ticks = sys.modules["adafruit_ticks"]
@@ -3278,6 +3361,8 @@ def pc_test(platforma, opts):
     say(f"Testy {entry} ({jmeno}) z pc/{slozka} (vzor {pattern}) na PC s falesnym hardwarem:", "info")
     line()
     vysledek = unittest.TextTestRunner(verbosity=2, resultclass=Vysledek, stream=sys.stdout).run(suite)
+    if cov:
+        pc_coverage_report(cov, cas, html)
     line()
     if vysledek.wasSuccessful():
         say(f"Vsechny testy prosly ({vysledek.testsRun}).", "done")
@@ -4475,6 +4560,9 @@ Na PC bez desky (falesny hardware z pc/_fake):
                         desky: micro:bit -> micro:bit, jinak Pico:ed)
   test [vzor]           unit testy z pc/tests_mpy (jen soubory podle vzoru, napr. test_main);
                         testy bezi na Pico:ed, test si muze vybrat micro:bit (viz pc/tests_mpy)
+      --coverage        navic pokryti kodu: kolik radku programu a knihoven testy spustily
+      --html            pokryti i jako stranka s obarvenym kodem (htmlcov/index.html,
+                        otevre se v prohlizeci)
 
 Volby:
   --port COMx           port desky (jinak automaticky; promenna MICROPYTHON_PORT)
@@ -4516,6 +4604,9 @@ Na PC bez desky (falesny hardware z pc/_fake; pro main.py: mpy sim, mpy test):
   sim [soubor]          simulace programu (code.py): vypisuje LED, displej, bzucak;
                         klavesy a / b = tlacitko A / B, q = konec
   test [vzor]           unit testy z pc/tests (jen soubory podle vzoru, napr. test_code)
+      --coverage        navic pokryti kodu: kolik radku programu a knihoven testy spustily
+      --html            pokryti i jako stranka s obarvenym kodem (htmlcov/index.html,
+                        otevre se v prohlizeci)
 
 Volby:
   --port COMx           seriovy port desky (jinak automaticky; promenna CIRCUITPY_PORT)
@@ -4560,7 +4651,7 @@ CPY_COMMANDS = {
     "minify": (cp_minify, set()),
     "files": (cp_files, set()),
     "sim": (cp_sim, set()),
-    "test": (cp_test, set()),
+    "test": (cp_test, {"coverage", "html"}),
 }
 MPY_COMMANDS = {
     "upload": (mp_upload, set()),
@@ -4579,7 +4670,7 @@ MPY_COMMANDS = {
     "minify": (mp_minify, set()),
     "files": (mp_files, set()),
     "sim": (mp_sim, {"picoed", "pico", "microbit"}),
-    "test": (mp_test, set()),
+    "test": (mp_test, {"coverage", "html"}),
 }
 VALUE_OPTIONS = {"--port": "port", "-p": "port", "--drive": "drive", "-d": "drive"}
 

@@ -35,9 +35,9 @@ Program jde vyzkoušet i bez robota. Moduly desky se nahradí falešnými verzem
 | Příkaz | Co dělá |
 |---|---|
 | **`.\cpy sim`** | spustí `code.py` (nebo jiný soubor: `.\cpy sim muj.py`) na PC. Čas běží skutečně a konzole vypisuje, co by dělal hardware: LED, text a obrázek na displeji, bzučák, NeoPixel. Klávesy `a` / `b` stisknou tlačítko A / B, `q` nebo `Ctrl+C` simulaci ukončí. |
-| **`.\cpy test`** | spustí unit testy programu `code.py` z `pc/tests` (jen některé: `.\cpy test test_code`). Čas v testu sám neplyne – `time.sleep(5)` ho jen posune o 5 s – a test na konci kontroluje, co se s hardwarem dělo (např. `picoed.led.state_history`). |
+| **`.\cpy test`** | spustí unit testy programu `code.py` z `pc/tests` (jen některé: `.\cpy test test_code`). Čas v testu sám neplyne – `time.sleep(5)` ho jen posune o 5 s – a test na konci kontroluje, co se s hardwarem dělo (např. `picoed.led.state_history`). S volbou **`--coverage`** navíc ukáže **pokrytí kódu**: kolik řádků programu a knihoven testy spustily a které ne; **`--html`** totéž jako stránku s obarveným kódem (`htmlcov/index.html`), která se sama otevře v prohlížeči. |
 | **`.\mpy sim`** | totéž pro `main.py` (MicroPython). Simuluje se deska, která je připojená: s micro:bitem **BBC micro:bit v2** (modul `microbit`: displej 5 × 5, tlačítka A / B, piny, I2C; klávesa `l` = dotyk loga), jinak **Pico:ed v2** (falešný `machine`, knihovna `lib_mpy/picoed_v2_lib` běží beze změny). Jinou desku vybere `--microbit`, `--picoed` nebo `--pico` (Raspberry Pi Pico). |
-| **`.\mpy test`** | unit testy programu `main.py` ze složky `pc/tests_mpy` (falešný `machine` má pro testy pomocné funkce, např. `machine.stiskni("a")`, `machine.historie(25)`). Testy běží na Pico:ed; test pro micro:bit si desku vybere sám – ukázka je v `pc/tests_mpy/test_main_py_microbit.py`. |
+| **`.\mpy test`** | unit testy programu `main.py` ze složky `pc/tests_mpy` (falešný `machine` má pro testy pomocné funkce, např. `machine.stiskni("a")`, `machine.historie(25)`). Testy běží na Pico:ed; test pro micro:bit si desku vybere sám – ukázka je v `pc/tests_mpy/test_main_py_microbit.py`. Pokrytí kódu: `--coverage`, `--html` (jako u `cpy test`). |
 
 Simulace i testy používají **stejný falešný hardware** – co ukazuje simulace, to ověřují testy. Na Linuxu a macOS: `./cpy.sh sim`, `./mpy.sh sim`, … Podrobnosti: [docs/Nastroje.md](docs/Nastroje.md#10-simulace-a-testy-na-pc-složka-pc).
 
@@ -58,14 +58,14 @@ Simulace i testy používají **stejný falešný hardware** – co ukazuje simu
 | **`pyrightconfig.json`** | nastavení nápovědy Pylance: kde hledat knihovny (`lib/`, `lib_cpy/`, `lib_mpy/`) a typové stuby (`pc/_stubs`) |
 | **`pc/`** | všechno, co běží **jen na počítači** (na desku se nenahrává): falešný hardware `pc/_fake`, nápověda pro editor `pc/_stubs`, testy `pc/tests` (CircuitPython) a `pc/tests_mpy` (MicroPython) a simulace `pc/simulace` – viz [Simulace a testy na PC](#simulace-a-testy-na-pc-bez-desky) |
 | **`.gitignore`** | co se neukládá do gitu |
-| **`.venv/`** | Python knihovny projektu (`mpremote`, `python-minifier`, `matplotlib`). Vytvoří ho `setup.bat` / `setup.sh`; neukládá se do gitu a nenahrává se na desku. |
+| **`.venv/`** | Python knihovny projektu (`mpremote`, `python-minifier`, `matplotlib`, `coverage`). Vytvoří ho `setup.bat` / `setup.sh`; neukládá se do gitu a nenahrává se na desku. |
 
 ### Složka `.vscode/`
 
 | Soubor | K čemu je |
 |---|---|
 | **`deska.py`** | **všechny nástroje v jednom souboru**: příkazy `mpy` (MicroPython přes `mpremote`), `cpy` (CircuitPython – přímý zápis na disk `CIRCUITPY`), přehled desek `devices`, graf hodnot `plot` a nastavení panelu `vscode`. Funguje stejně ve Windows, Linuxu i macOS. |
-| **`setup.ps1`** / **`setup.sh`** | instalace Pythonu (Windows), virtuální prostředí `.venv` s knihovnami `mpremote`, `python-minifier` a `matplotlib`, rozšíření VS Code; nastavení panelu a Run on Save |
+| **`setup.ps1`** / **`setup.sh`** | instalace Pythonu (Windows), virtuální prostředí `.venv` s knihovnami `mpremote`, `python-minifier`, `matplotlib` a `coverage`, rozšíření VS Code; nastavení panelu a Run on Save |
 | **`settings.json`** | nastavení editoru, tlačítek panelu a Run on Save (tlačítka a Run on Save zapisuje `deska.py vscode`) |
 | **`extensions.json`** | doporučená rozšíření VS Code |
 | **`upload.toml`** | **co se nahrává na desku** – pro CircuitPython (`Ctrl+S`, `cpy upload`) i MicroPython (`mpy upload`); přehled bez desky: `.\cpy files`, `.\mpy files` |

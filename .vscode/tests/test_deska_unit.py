@@ -359,6 +359,14 @@ class ProjectWalkTest(ProjektTest):
         self.assertEqual(len(problems), 1)
         self.assertIn("micro:bit nema slozky", problems[0])
 
+    def test_pokryti_meri_jen_to_co_jde_na_desku(self):
+        for rel in ("code.py", "main.py", "a.py", "settings.toml", "lib/z.py", "lib_cpy/y.py",
+                    "lib_mpy/m.py", "pc/tests/test_a.py", "pc/_fake/board.py", "docs/x.py"):
+            self.write(rel, "x = 1\n")
+        self.assertEqual(D.pc_coverage_files("cpy"), ["a.py", "code.py", "lib/z.py", "lib_cpy/y.py"])
+        # MicroPython: Pico (lib/, lib_mpy/) i micro:bit (jen koren) dohromady
+        self.assertEqual(D.pc_coverage_files("mpy"), ["a.py", "lib/z.py", "lib_mpy/m.py", "main.py"])
+
 
 # ------------------------------------------------------------
 # Zmenseni zdrojaku (python-minifier)
@@ -606,6 +614,43 @@ class ProfileTest(unittest.TestCase):
         self.assertEqual(D.mp_profile("COM7"), "mpy")
         self.assertEqual(D.mp_profile("COM99"), "mpy")
         self.assertEqual(D.mp_profile(None), "mpy")
+
+
+# ------------------------------------------------------------
+# Prohlizec pro test --html (otevira se jen pri spusteni clovekem)
+# ------------------------------------------------------------
+class OpenBrowserTest(unittest.TestCase):
+    def setUp(self):
+        import webbrowser
+        self.otevrene = []
+        for obj, jmeno in ((sys, "stdout"), (sys, "platform"), (webbrowser, "open")):
+            self.addCleanup(setattr, obj, jmeno, getattr(obj, jmeno))
+        webbrowser.open = lambda uri: self.otevrene.append(uri) or True
+        env = dict(D.os.environ)
+        self.addCleanup(lambda: (D.os.environ.clear(), D.os.environ.update(env)))
+
+    def terminal(self, tty):
+        sys.stdout = SimpleNamespace(isatty=lambda: tty, write=lambda s: None, flush=lambda: None)
+
+    def test_v_terminalu_otevre(self):
+        self.terminal(True)
+        sys.platform = "win32"
+        self.assertTrue(D.pc_open_browser("file:///x/index.html"))
+        self.assertEqual(self.otevrene, ["file:///x/index.html"])
+
+    def test_presmerovany_vystup_neotevre(self):
+        self.terminal(False)            # testy, panel s pipe, > soubor
+        self.assertFalse(D.pc_open_browser("file:///x"))
+        self.assertEqual(self.otevrene, [])
+
+    def test_linux_bez_grafiky_neotevre(self):
+        self.terminal(True)
+        sys.platform = "linux"
+        for k in ("DISPLAY", "WAYLAND_DISPLAY"):
+            D.os.environ.pop(k, None)
+        self.assertFalse(D.pc_open_browser("file:///x"))
+        D.os.environ["DISPLAY"] = ":0"
+        self.assertTrue(D.pc_open_browser("file:///x"))
 
 
 if __name__ == "__main__":

@@ -18,14 +18,14 @@ Spouštěče `mpy.cmd`, `cpy.cmd`, `mpy.sh` a `cpy.sh` mají jen pár řádků: 
 
 **Proč Python, a ne PowerShell a bash?**
 - Jeden soubor funguje ve Windows, Linuxu i macOS. Dřív byla každá věc napsaná dvakrát (`.ps1` a `.sh`) a obě verze se postupně rozcházely.
-- Python je potřeba stejně – `mpremote`, `pyserial`, `python-minifier` i `matplotlib` jsou Python knihovny.
+- Python je potřeba stejně – `mpremote`, `pyserial`, `python-minifier`, `matplotlib` i `coverage` jsou Python knihovny.
 - Odpadají potíže PowerShellu: zakázané spouštění skriptů (*ExecutionPolicy*) na školních počítačích nebo neviditelná značka BOM v dočasných souborech.
 
 Jen **`setup.ps1`** a **`setup.sh`** zůstaly v PowerShellu a bashi, protože musí umět nainstalovat samotný Python. `setup.ps1` ho na Windows nainstaluje jen pro uživatele (bez administrátora). `setup.sh` na Linuxu potřebuje systémový správce balíčků a `sudo`, proto nejdřív vypíše příkaz a zeptá se (`[a/N]`); bez terminálu nebo po odpovědi `n` příkaz jen vypíše. Na Ubuntu/Debianu doinstaluje i chybějící `python3.X-venv`.
 
 ### Knihovny ve virtuálním prostředí `.venv`
 
-`setup.bat` / `setup.sh` instalují knihovny (`mpremote`, `pyserial`, `python-minifier`, `matplotlib`) do složky **`.venv`** v kořeni projektu, ne do systémového Pythonu:
+`setup.bat` / `setup.sh` instalují knihovny (`mpremote`, `pyserial`, `python-minifier`, `matplotlib`, `coverage`) do složky **`.venv`** v kořeni projektu, ne do systémového Pythonu:
 - Novější Linuxy (Ubuntu 23.04+, Debian 12+) instalaci přes `pip` mimo virtuální prostředí odmítají (chyba `externally-managed-environment`).
 - Každý projekt má své knihovny a systémový Python zůstane čistý. Cena je asi 140 MB na projekt (hlavně `matplotlib` a `numpy`).
 
@@ -49,7 +49,7 @@ Soubor `deska.py` je rozdělený na oddíly (v kódu hledejte `ODDIL`):
 | 4 | sériová konzole desky – REPL a raw REPL |
 | 5 | soubory projektu (pravidla `upload.toml`, složky knihoven), BOM, stromový výpis |
 | 6 | společné příkazy: `devices`, `vscode`, graf |
-| 7 | CircuitPython – příkazy `cpy`; na konci simulace a testy na PC pro obě platformy (`pc_hardware`, `pc_sim`, `pc_test`) |
+| 7 | CircuitPython – příkazy `cpy`; na konci simulace a testy na PC pro obě platformy (`pc_hardware`, `pc_sim`, `pc_test`, pokrytí kódu `pc_coverage_*`) |
 | 8 | MicroPython – příkazy `mpy` |
 | 9 | nápověda, čtení parametrů, hlavní funkce |
 
@@ -369,6 +369,7 @@ Proto platí: **co ukazuje simulace, to ověřují testy** – obojí jde přes 
 
 - CircuitPython (`cpy`): moduly se registrují v pořadí `adafruit_ticks`, `time`, `board`, `digitalio`, `analogio`, `busio`, `pwmio`, `neopixel`, `picoed` (falešný `time` potřebuje `adafruit_ticks`, `picoed` potřebuje `board`, `digitalio` a `busio`).
 - MicroPython (`mpy`): `adafruit_ticks`, `utime`, `micropython`; `utime` je zároveň `time`. Moduly standardní knihovny s „u“ (`uasyncio`, `ujson`, `ustruct`, …) jsou skutečné moduly Pythonu (`asyncio`, `json`, …). Moduly desky přidá `_desky.py` (viz níže).
+- Falešný `time` CircuitPythonu jde celý podle simulovaného času (společného s `adafruit_ticks`): `sleep`, `monotonic`, `monotonic_ns`, `time`, `localtime` a `mktime` (bez časového pásma). V testu čas sám neběží a každý test začíná na 0, takže smyčka `while time.monotonic() - start < 1: time.sleep(0.1)` proběhne vždy právě 10krát. `monotonic` na rozdíl od `ticks_ms` nepřetéká. Co CircuitPython nemá (`perf_counter`, `strftime`), se bere ze skutečného `time` kvůli standardní knihovně (`unittest`, `datetime`).
 - Vždy se načte jen jedna sada – `time` má v MicroPythonu jiné funkce (`sleep_ms`, `ticks_ms`) než v CircuitPythonu. Proto má každá platforma svou složku testů.
 - Do cesty pro import se přidá kořen projektu (program studenta a jeho moduly), složky s knihovnami, které jdou na tuto desku (`lib/` + `lib_cpy/` pro `cpy`, `lib/` + `lib_mpy/` pro Pico, žádné pro micro:bit; jako `/lib` na desce) a `pc/` (`_fake`, `tests`, `simulace`).
 
@@ -386,7 +387,7 @@ Každá deska má jiné moduly – Pico `machine` s `Pin` a `I2C`, micro:bit `mi
 - `_desky.nastav(deska)` vymění moduly v `sys.modules`, knihovny v `sys.path` (podle sekcí `upload.toml`, `profile_lib_dirs`), klávesy konzole a zapamatuje desku v `_rezim.deska`. Moduly projektu (vlastní moduly studenta, `picoed_v2_lib`) zapomene, aby se pro novou desku načetly znovu – jinak by držely objekty předchozí desky.
 - `mpy test`: testy běží na `picoed`. Test si může vybrat jinou desku v `setUp` (`nastav("microbit")`); před každým testem `pc_test` desku vrátí na výchozí. Moduly pro micro:bit se proto importují až v `setUp` – při načítání testů platí výchozí deska.
 - Reset (`_rezim.resetuj`) se týká jen aktivní desky: falešný `machine` i `microbit` při jiné desce nic nedělají.
-- Testy tak mohou psát `import picoed`, `import _fake.adafruit_ticks as fake_ticks` i `from tests.create import ...` – stejně jako v projektu `3-SW_GIT`, jehož testy projdou přes `cpy test` beze změny (místo jeho `run_test.py`).
+- Testy tak mohou psát `import picoed`, `import _fake.adafruit_ticks as fake_ticks` i `from tests.create import ...` – tak to dělají testy projektu `3-SW_GIT` (JoyCar), který má strukturu podle této šablony (knihovny v `lib_cpy/`, testy v `pc/tests`).
 
 ### MicroPython: falešný `machine`
 
@@ -405,6 +406,14 @@ Každá deska má jiné moduly – Pico `machine` s `Pin` a `I2C`, micro:bit `mi
 - **I2C**: zařízení přidá test (`pridej_i2c`, stejné rozhraní `ZarizeniI2C` jako v `machine.py`); neznámá adresa → `OSError(19)` jako na desce. Přenos trvá (9 bitů na bajt při `freq`).
 - **music**: délka melodie se počítá z not (doby, tempo); oktáva a délka platí pro další noty jako na desce. **radio**: `send` přidá hlavičku `b"\x01\x00\x01"` jako deska; `prijmi()` / `odeslane()` jen pro testy.
 - **Klávesy** `a`, `b`, `l` (logo) zaregistruje `microbit._reset()`; konzole předá `_rezim.stiskni()` každé písmeno kromě `q` – co deska nezná, nic neudělá.
+
+### Pokrytí kódu testy (`test --coverage`, `--html`)
+
+- `cpy test --coverage` / `mpy test --coverage` spustí testy s knihovnou `coverage` a po nich vypíše tabulku: příkazy (`Stmts`), nespuštěné (`Miss`), procenta a čísla nespuštěných řádků (`Missing`). `--html` vytvoří navíc `htmlcov/index.html` s obarveným kódem (`--html` zapne i `--coverage`) a otevře ho ve výchozím prohlížeči (`pc_open_browser`, modul `webbrowser`) – jen když příkaz spustil člověk v terminálu (`stdout.isatty()`), ne v testech nebo s přesměrovaným výstupem; na Linuxu jen s grafickým prostředím (`DISPLAY` / `WAYLAND_DISPLAY`), jinak by `webbrowser` mohl spustit textový prohlížeč přímo v terminálu. Návratový kód je stejný jako bez měření – podle výsledku testů.
+- **Co se měří** (`pc_coverage_files`): soubory `.py`, které jdou podle `upload.toml` na desku – program, moduly v kořeni a knihovny. Pro `mpy` dohromady soubory pro Pico i micro:bit (testy běží na obou). `pc/` (testy, falešný hardware) se neměří; na desce stejně není. Soubor, který žádný test ani nenačetl, je v tabulce s 0 % (`touch_files`) – jinak by ho `coverage` vynechal a celkové procento by bylo vyšší, než odpovídá.
+- **V procesu testů** (`pc_coverage_start`): měření začne v `deska.py` ještě před `pc_hardware`, takže si `coverage` vezme skutečný modul `time`, ne falešný (falešné hodiny v testu stojí). Před výpisem se skutečný `time` vrátí do `sys.modules`. Proto nezáleží na tom, jakým Pythonem se `deska.py` spustil (i po přechodu do `.venv`) – ruční `python -m coverage run .vscode/deska.py …` by po opětovném spuštění v `.venv` nic nenaměřil.
+- Výsledek se drží jen v paměti (`data_file=None`) – v projektu nevznikne soubor `.coverage`. Složka `htmlcov/` je v `.gitignore` a na desku nejde (složky mimo `lib*/` nepovoluje `upload.toml`).
+- Bez knihovny `coverage` (setup ji neinstaluje, když selže `pip`) příkaz poradí `setup.bat` / `setup.sh` nebo `pip install coverage`; `cpy test` bez volby funguje dál.
 
 ### Jak dál
 
@@ -441,6 +450,6 @@ Testy všech příkazů CLI jsou v **`.vscode/tests/test_deska.py`** – ve slo�
 | CircuitPython | 9.2.7 na ELECFREAKS Pico:ed (RP2040), disk `CIRCUITPY` |
 | MicroPython | 1.27.0 na Raspberry Pi Pico (RP2040) |
 | Systém | Windows 11 (PowerShell, cmd, Git Bash); Ubuntu 24.04 v Dockeru (`setup.sh`, simulace a testy na PC včetně čtení kláves); Python 3.9 a 3.10 v Dockeru (`tomli`, `files`, `minify`, testy na PC) |
-| Knihovny | mpremote 1.27.0, pyserial 3.5, matplotlib 3.11 |
+| Knihovny | mpremote 1.27.0, pyserial 3.5, matplotlib 3.11, coverage 7.17 |
 
 Práce se skutečnou deskou na Linuxu a macOS je napsaná (disky se hledají v `/media/$USER`, `/run/media/$USER`, `/Volumes`), ale na počítači s těmito systémy a připojenou deskou zatím odzkoušená nebyla. macOS nebyl zkoušený vůbec.

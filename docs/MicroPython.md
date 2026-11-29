@@ -117,7 +117,7 @@ Před prvním spuštěním je nutné připravit nástroje a rozšíření v edit
 - **Na Windows:** dvojklikem spusťte **`setup.bat`** v kořeni projektu.
 - **Na Linuxu a macOS:** v terminálu spusťte **`./setup.sh`**. Tady je **povinný**: nastavení je připravené pro Windows (příkaz `python`) a skript ho přepíše na `python3`. Bez něj nefunguje nahrávání po `Ctrl+S` ani tlačítka panelu.
 
-Instalační skript ověří Python 3 (na Windows ho v případě potřeby nainstaluje) a ve složce projektu vytvoří virtuální prostředí **`.venv`**. Do něj nainstaluje nástroj **`mpremote`** (komunikace s deskou, obsahuje i `pyserial`), **`python-minifier`** (zmenšení souborů při nahrávání, `mpy minify`) a **`matplotlib`** (graf hodnot). Dál nainstaluje rozšíření **MicroPython & CircuitPython Panel** a nastaví ovládací tlačítka v editoru. Na konci vypíše, jaké desky jsou připojené.
+Instalační skript ověří Python 3 (na Windows ho v případě potřeby nainstaluje) a ve složce projektu vytvoří virtuální prostředí **`.venv`**. Do něj nainstaluje nástroj **`mpremote`** (komunikace s deskou, obsahuje i `pyserial`), **`python-minifier`** (zmenšení souborů při nahrávání, `mpy minify`) , **`matplotlib`** (graf hodnot) a **`coverage`** (pokrytí kódu testy, `mpy test --coverage`). Dál nainstaluje rozšíření **MicroPython & CircuitPython Panel** a nastaví ovládací tlačítka v editoru. Na konci vypíše, jaké desky jsou připojené.
 
 > 💡 Když `setup.bat` právě nainstaloval Python, **zavřete VS Code a otevřete ho znovu**. Jinak editor nový Python nenajde a tlačítka panelu nefungují.
 
@@ -313,6 +313,8 @@ Program jde vyzkoušet i bez desky. Moduly MicroPythonu (`machine`, `time`, `mic
 | **`.\mpy test`** | spustí unit testy z `pc/tests_mpy` (jen některé: `.\mpy test test_main`). Čas v testu sám neplyne – `time.sleep_ms(30)` ho jen posune – a test na konci kontroluje, co se s hardwarem dělo. |
 
 V panelu jsou to tlačítka **▶ Simulace main.py** a **✓ Testy main.py** (blok **Na PC bez desky**). Na Linuxu a macOS: `./mpy.sh sim`, `./mpy.sh test`.
+
+**Pokrytí kódu testy:** `.\mpy test --coverage` po testech vypíše, kolik řádků programu a knihoven (to, co jde na desku: `main.py`, moduly v kořeni, `lib/`, `lib_mpy/`) testy spustily; sloupec `Missing` ukazuje řádky, které nespustil žádný test. `.\mpy test --html` vytvoří navíc stránku `htmlcov/index.html` s obarveným kódem a otevře ji v prohlížeči. Knihovnu `coverage` instaluje `setup.bat` / `setup.sh`.
 
 Kterou desku simulace napodobí:
 

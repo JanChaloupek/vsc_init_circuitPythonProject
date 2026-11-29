@@ -14,7 +14,7 @@ konzole vypíše (např. LED), v testu to nic nedělá.
 """
 
 try:
-    from . import _rezim        # nacteno jako balicek _fake (cpy test / cpy sim / run_test.py)
+    from . import _rezim        # nacteno jako balicek _fake (cpy test / cpy sim)
 except ImportError:
     import _rezim               # nacteno primo ze slozky _fake
 

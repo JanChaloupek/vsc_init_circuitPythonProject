@@ -10,7 +10,8 @@
 #     2) Virtualni prostredi .venv v koreni projektu (na Ubuntu/Debianu
 #        nabidne instalaci chybejiciho balicku python3.X-venv)
 #     3) Instalace Python knihoven do .venv: mpremote (MicroPython,
-#        obsahuje i pyserial) a matplotlib (graf: mpy plot / cpy plot)
+#        obsahuje i pyserial), matplotlib (graf: mpy plot / cpy plot)
+#        a coverage (pokryti kodu testy: cpy test --coverage)
 #     4) Nastaveni panelu a Run on Save v settings.json
 #        (zapisuje je .vscode/deska.py vscode - tlacitka jsou
 #        definovana jen tam, stejne pro Windows i Linux/macOS).
@@ -33,8 +34,8 @@
 # umet zkontrolovat i samotny Python.
 # ------------------------------------------------------------
 SCRIPT_NAME="setup.sh"
-SCRIPT_VERSION="3.6"
-SCRIPT_DATE="2026-11-26"
+SCRIPT_VERSION="3.7"
+SCRIPT_DATE="2026-11-29"
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PROJECT_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
@@ -207,7 +208,7 @@ echo "--------------------------------------"
 # ------------------------------------------------------------
 # 3) Python knihovny do .venv
 # ------------------------------------------------------------
-echo "[3/8] Kontrola Python knihoven v .venv (mpremote, matplotlib, python-minifier, tomli)..."
+echo "[3/8] Kontrola Python knihoven v .venv (mpremote, matplotlib, python-minifier, tomli, coverage)..."
 # Povinne: mpremote (MicroPython) a python-minifier (zmenseni souboru pri
 # nahravani - micro:bit ma jen asi 20 kB, viz docs/MicroBit.md); tomli jen na
 # Pythonu starsim nez 3.11 (cteni .vscode/upload.toml, novejsi Python ma tomllib)
@@ -231,6 +232,18 @@ else
         echo "matplotlib uspesne nainstalovan."
     else
         echo "Instalace matplotlib selhala (graf nebude fungovat, ostatni ano)."
+    fi
+fi
+
+# coverage je potreba jen pro pokryti kodu testy (cpy test --coverage, mpy test --coverage)
+if "$VENV_PY" -c "import coverage" &>/dev/null; then
+    echo "coverage OK"
+else
+    echo "coverage (pokryti kodu testy) nenalezen. Instaluji pres pip..."
+    if "$VENV_PY" -m pip install --disable-pip-version-check coverage; then
+        echo "coverage uspesne nainstalovan."
+    else
+        echo "Instalace coverage selhala (test --coverage nebude fungovat, ostatni ano)."
     fi
 fi
 echo "--------------------------------------"

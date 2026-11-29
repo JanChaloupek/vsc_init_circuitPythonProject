@@ -8,7 +8,8 @@
 #        pro aktualniho uzivatele - nepotrebuje prava spravce)
 #     2) Virtualni prostredi .venv v koreni projektu
 #     3) Instalace Python knihoven do .venv: mpremote (MicroPython,
-#        obsahuje i pyserial) a matplotlib (graf: mpy plot / cpy plot)
+#        obsahuje i pyserial), matplotlib (graf: mpy plot / cpy plot)
+#        a coverage (pokryti kodu testy: cpy test --coverage)
 #     4) Nastaveni panelu a Run on Save v settings.json
 #        (zapisuje je .vscode/deska.py vscode - tlacitka jsou
 #        definovana jen tam, stejne pro Windows i Linux/macOS).
@@ -29,8 +30,8 @@
 # musi umet nainstalovat i samotny Python.
 # ------------------------------------------------------------
 $ScriptName    = "setup.ps1"
-$ScriptVersion = "3.6"
-$ScriptDate    = "2026-11-28"
+$ScriptVersion = "3.7"
+$ScriptDate    = "2026-11-29"
 
 # Python, ktery se nainstaluje, kdyz na pocitaci zadny neni.
 # Vyzkouseno s mpremote 1.27 a matplotlib 3.11 (rada 3.14).
@@ -167,7 +168,7 @@ Write-Host "--------------------------------------"
 # ------------------------------------------------------------
 # 3) Python knihovny do .venv
 # ------------------------------------------------------------
-Write-Host "[3/8] Kontrola Python knihoven v .venv (mpremote, matplotlib, python-minifier, tomli)..." @ColorInfo
+Write-Host "[3/8] Kontrola Python knihoven v .venv (mpremote, matplotlib, python-minifier, tomli, coverage)..." @ColorInfo
 
 # Povinne: mpremote (MicroPython) a python-minifier (zmenseni souboru pri
 # nahravani - micro:bit ma jen asi 20 kB, viz docs/MicroBit.md); tomli jen na
@@ -197,6 +198,20 @@ if ($LASTEXITCODE -ne 0) {
     }
 } else {
     Write-Host "matplotlib OK" @ColorDone
+}
+
+# coverage je potreba jen pro pokryti kodu testy (cpy test --coverage, mpy test --coverage)
+& $VenvPy -c "import coverage" >$null 2>&1
+if ($LASTEXITCODE -ne 0) {
+    Write-Host "coverage (pokryti kodu testy) nenalezen. Instaluji pres pip..." @ColorInfo
+    & $VenvPy -m pip install --disable-pip-version-check coverage
+    if ($LASTEXITCODE -ne 0) {
+        Write-Host "Instalace coverage selhala (test --coverage nebude fungovat, ostatni ano)." @ColorError
+    } else {
+        Write-Host "coverage uspesne nainstalovan." @ColorDone
+    }
+} else {
+    Write-Host "coverage OK" @ColorDone
 }
 Write-Host "--------------------------------------"
 

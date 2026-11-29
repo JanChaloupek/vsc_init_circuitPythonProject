@@ -3,3 +3,5 @@ __pycache__/
 _backups/
 *.code-workspace
 .vscode/.active_device.json
+.coverage
+htmlcov/

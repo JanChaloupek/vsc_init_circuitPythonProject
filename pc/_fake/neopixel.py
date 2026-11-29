@@ -10,7 +10,7 @@ konzole vypíše, v testu to nic nedělá.
 import digitalio
 
 try:
-    from . import _rezim        # nacteno jako balicek _fake (cpy test / cpy sim / run_test.py)
+    from . import _rezim        # nacteno jako balicek _fake (cpy test / cpy sim)
 except ImportError:
     import _rezim               # nacteno primo ze slozky _fake
 

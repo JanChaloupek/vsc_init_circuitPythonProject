@@ -29,6 +29,7 @@ cpy lib (potrebuje circup a internet; overi se jen hlaska, kdyz circup chybi).
 import argparse
 import ctypes
 import hashlib
+import importlib.util
 import json
 import os
 import shutil
@@ -51,6 +52,64 @@ CP_SYSTEM = {"System Volume Information", ".fseventsd", ".Trashes", ".Trash-1000
 MARK_CPY = "DESKA-TEST cpy koren spolecny jen_cpy"
 MARK_PICO = "DESKA-TEST mpy koren spolecny jen_mpy balicek"
 MARK_MICROBIT = "DESKA-TEST mpy koren bez-lib"
+
+# Testy falesneho modulu time (pc/_fake/time.py) - pousti se pres "cpy test"
+# ve zkusebnim projektu, tedy stejne jako testy studenta.
+FAKE_TIME_TESTS = '''import datetime
+import time
+import unittest
+
+import adafruit_ticks
+
+
+class FalesnyCas(unittest.TestCase):
+    def test_1_monotonic_podle_sleep(self):
+        self.assertEqual(time.monotonic(), 0.0)          # kazdy test zacina v case 0
+        time.sleep(1.5)
+        self.assertAlmostEqual(time.monotonic(), 1.5)
+        self.assertEqual(time.monotonic_ns(), 1_500_000_000)
+        adafruit_ticks.set_ticks_ms(5_000_000)
+
+    def test_2_dalsi_test_zase_od_nuly(self):
+        self.assertEqual(time.monotonic(), 0.0)
+        self.assertEqual(adafruit_ticks.ticks_ms(), 0)
+
+    def test_smycka_s_monotonic_je_presna(self):
+        start, n = time.monotonic(), 0
+        while time.monotonic() - start < 1:
+            time.sleep(0.1)
+            n += 1
+        self.assertEqual(n, 10)
+
+    def test_monotonic_nepretece_ticks_ano(self):
+        adafruit_ticks.set_ticks_ms(adafruit_ticks._TICKS_MAX - 10)
+        pred = time.monotonic()
+        time.sleep(0.02)
+        self.assertLess(adafruit_ticks.ticks_ms(), 100)
+        self.assertAlmostEqual(time.monotonic() - pred, 0.02)
+
+    def test_localtime_a_mktime(self):
+        t = time.localtime(0)
+        self.assertIsInstance(t, time.struct_time)
+        self.assertEqual((t.tm_year, t.tm_mon, t.tm_mday, t.tm_hour), (1970, 1, 1, 0))
+        self.assertEqual(time.mktime(time.struct_time((2000, 1, 1, 0, 0, 0, 5, 1, -1))), 946684800)
+        self.assertEqual(time.mktime(time.localtime(1_700_000_000)), 1_700_000_000)
+        time.sleep(3600)
+        self.assertEqual(time.localtime().tm_hour, 1)
+
+    def test_time_podle_simulovaneho_casu(self):
+        time.sleep(2.5)
+        self.assertEqual(time.time(), 2.5)
+        self.assertEqual(time.time_ns(), 2_500_000_000)
+
+    def test_standardni_knihovna(self):
+        self.assertEqual(datetime.datetime(2026, 1, 2).strftime("%Y-%m-%d"), "2026-01-02")
+        self.assertIsInstance(time.perf_counter(), float)
+
+
+if __name__ == "__main__":
+    unittest.main()
+'''
 
 
 # ------------------------------------------------------------
@@ -239,6 +298,40 @@ def sha_tree(root, skip=()):
     return out
 
 
+def coverage_tests(copy):
+    """test --coverage / --html na kopii sablony (code.py, main.py a jejich testy)."""
+    if importlib.util.find_spec("coverage") is None:
+        R.skip("cpy/mpy test --coverage", "chybi knihovna coverage (setup.bat)")
+    else:
+        (copy / "bez_testu.py").write_text("def f():\n    return 1\n", encoding="utf-8")
+        rc, out = run(copy, "cpy", "test", "--coverage", timeout=120)
+        tabulka = out.split("Pokryti kodu testy")[-1]
+        radek = next((r for r in tabulka.splitlines() if r.startswith("bez_testu.py")), "")
+        R.check("cpy test --coverage: tabulka pokryti s code.py, bez pc/",
+                rc == 0 and "code.py" in tabulka and "TOTAL" in tabulka and "Celkem" in out
+                and not any(p in tabulka for p in ("pc/", "pc\\"))
+                and not (copy / ".coverage").exists(), out)
+        R.check("cpy test --coverage: soubor, ktery zadny test nenacetl, je v tabulce s 0 %",
+                " 0%" in radek, out)
+        (copy / "bez_testu.py").unlink()
+        rc, out = run(copy, "mpy", "test", "--html", timeout=120)
+        R.check("mpy test --html: main.py, knihovny z lib_mpy/ a htmlcov/index.html",
+                rc == 0 and "main.py" in out and "picoed_v2_lib" in out
+                and (copy / "htmlcov" / "index.html").is_file(), out)
+        shutil.rmtree(copy / "htmlcov", ignore_errors=True)
+    # bez knihovny coverage: rada, jak ji ziskat (import coverage zablokovany)
+    deska = str(copy / ".vscode" / "deska.py")
+    kod = ("import sys, runpy; sys.modules['coverage'] = None; "
+           f"sys.argv = [{deska!r}, 'cpy', 'test', '--coverage']; runpy.run_path({deska!r}, run_name='__main__')")
+    r = subprocess.run([PY, "-c", kod], cwd=copy, env=clean_env(), capture_output=True, text=True,
+                       encoding="utf-8", errors="replace", timeout=120, stdin=subprocess.DEVNULL)
+    out = r.stdout + r.stderr
+    R.check("cpy test --coverage bez knihovny coverage -> rada (setup, pip)",
+            r.returncode == 1 and "Chybi knihovna coverage" in out and "pip install coverage" in out, out)
+    rc, out = run(copy, "cpy", "test", "--pokryti", timeout=60)
+    R.check("cpy test --neznama-volba -> chyba", rc == 1 and "Neznama volba" in out, out)
+
+
 # ------------------------------------------------------------
 # Testy bez desky
 # ------------------------------------------------------------
@@ -421,6 +514,21 @@ def offline_tests(proj):
     rc, out = run(proj, "cpy", "sim", "jen_v_cpy.py", timeout=60)
     R.check("cpy sim: knihovna z lib_mpy/ neni k dispozici (jako na desce)", rc == 1 and "jen_mpy" in out, out)
     (proj / "jen_v_cpy.py").unlink()
+    # falesny time CircuitPythonu: monotonic podle simulovaneho casu, datum
+    (proj / "pc" / "tests" / "test_falesny_cas.py").write_text(FAKE_TIME_TESTS, encoding="utf-8")
+    rc, out = run(proj, "cpy", "test", "test_falesny_cas", timeout=120)
+    R.check("cpy test: falesny time (monotonic, localtime, mktime, datetime)",
+            rc == 0 and "Vsechny testy prosly (7)" in out, out)
+    (proj / "pc" / "tests" / "test_falesny_cas.py").unlink()
+    (proj / "sim_cas.py").write_text(
+        "import time\n"
+        "a = time.monotonic()\n"
+        "time.sleep(0.2)\n"
+        "d = time.monotonic() - a\n"
+        "print('CAS-SIM', 0.15 < d < 1.5, time.localtime(0).tm_year)\n", encoding="utf-8")
+    rc, out = run(proj, "cpy", "sim", "sim_cas.py", timeout=60)
+    R.check("cpy sim: time.monotonic bezi podle skutecnych hodin", rc == 0 and "CAS-SIM True 1970" in out, out)
+    (proj / "sim_cas.py").unlink()
     # unit testy z pc/ testuji code.py a main.py sablony - spusti se na kopii sablony
     copy = proj.parent / "sablona"
     shutil.copytree(TEMPLATE, copy, ignore=shutil.ignore_patterns(".git", ".venv", "__pycache__"))
@@ -428,6 +536,7 @@ def offline_tests(proj):
         for tool in ("cpy", "mpy"):
             rc, out = run(copy, tool, "test", timeout=120)
             R.check(f"{tool} test (unit testy sablony z pc/)", rc == 0 and "testy prosly" in out, out)
+        coverage_tests(copy)
     finally:
         shutil.rmtree(copy, ignore_errors=True)
     rc, out = run(proj, "cpy", "lib", "list", env={"CIRCUITPY_PATH": str(proj)})

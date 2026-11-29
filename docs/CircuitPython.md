@@ -64,7 +64,7 @@ Před první prací spusťte jednorázový instalační skript:
 - **Na Windows:** dvojklikem spusťte **`setup.bat`** v kořeni projektu.
 - **Na Linuxu a macOS:** v terminálu spusťte **`./setup.sh`**. Tady je **povinný**: nastavení je připravené pro Windows (příkaz `python`) a skript ho přepíše na `python3`. Bez něj nefunguje nahrávání po `Ctrl+S` ani tlačítka panelu.
 
-Skript na Windows v případě potřeby nainstaluje Python. Ve složce projektu vytvoří virtuální prostředí **`.venv`** a nainstaluje do něj Python knihovny (`mpremote`, který obsahuje i `pyserial`, `python-minifier` pro zmenšení souborů a `matplotlib` pro graf). Knihovny tak patří jen k tomuto projektu a nástroje `cpy` a `mpy` si `.venv` najdou samy. Dál skript nainstaluje rozšíření VS Code a nastaví tlačítka panelu i automatické nahrávání po `Ctrl+S`. Na konci vypíše, jaké desky jsou připojené.
+Skript na Windows v případě potřeby nainstaluje Python. Ve složce projektu vytvoří virtuální prostředí **`.venv`** a nainstaluje do něj Python knihovny (`mpremote`, který obsahuje i `pyserial`, `python-minifier` pro zmenšení souborů, `matplotlib` pro graf a `coverage` pro pokrytí kódu testy). Knihovny tak patří jen k tomuto projektu a nástroje `cpy` a `mpy` si `.venv` najdou samy. Dál skript nainstaluje rozšíření VS Code a nastaví tlačítka panelu i automatické nahrávání po `Ctrl+S`. Na konci vypíše, jaké desky jsou připojené.
 
 > 💡 Když `setup.bat` právě nainstaloval Python, **zavřete VS Code a otevřete ho znovu**. Jinak editor nový Python nenajde a nefunguje `Ctrl+S` ani tlačítka panelu.
 
@@ -303,6 +303,13 @@ Spusteno code.py (CircuitPython na ELECFREAKS Pico:ed (v1 / v2))
 ```
 
 Ukázkový test je v `pc/tests/test_code_py.py`; nové testy přidávejte do stejné složky (soubory `test_*.py`).
+
+**Pokrytí kódu testy:** `.\cpy test --coverage` po testech vypíše, kolik řádků programu a knihoven (to, co jde na desku: `code.py`, moduly v kořeni, `lib/`, `lib_cpy/`) testy spustily. Sloupec `Missing` ukazuje řádky, které nespustil žádný test – tam chybí test. `.\cpy test --html` vytvoří navíc stránku `htmlcov/index.html` s obarveným kódem a otevře ji v prohlížeči (červené řádky nespustil žádný test). Knihovnu `coverage` instaluje `setup.bat` / `setup.sh`.
+```text
+Name      Stmts   Miss  Cover   Missing
+---------------------------------------
+code.py      41     34    17%   18-48, 51-63
+```
 
 Totéž pro MicroPython (`main.py`) dělají `.\mpy sim` a `.\mpy test` (testy v `pc/tests_mpy`) – viz `docs/MicroPython.md`, kapitola 8.
 
