@@ -22,6 +22,7 @@ import importlib.util
 import io
 import json
 import math
+import os
 import shutil
 import sys
 import tempfile
@@ -915,6 +916,18 @@ class PlotReaderTest(unittest.TestCase):
         self.assertEqual(self.body(r), [(2830.19, 0.0, 0.0)])
         self.assertEqual(r.feed(b"\x1b\\1, 2\r\n"), 1)  # i pred cisly
 
+    def test_zbytek_titulku_s_textem_pred_hlavickou(self):
+        # skutecny zachyt po otevreni portu: "9.2.7 ESC \ soft reboot" - z titulku
+        # prisel i kus textu; stejne tak pred hlavickou -> hlavicka se ztratila
+        r = D.PlotReader()
+        r.feed(b"9.2.7\x1b\\soft reboot\r\n")
+        r.feed(b"code.py | 9.2.7\x1b\\#plot: cas [s], PWM, rychlost [m/s]\r\n12.99, 0, 0.000\r\n")
+        self.assertEqual(r.names, ["cas [s]", "PWM", "rychlost [m/s]"])
+        self.assertEqual(self.body(r), [(12.99, 0.0, 0.0)])
+        r = D.PlotReader()                                          # cely titulek se nemaze spatne
+        r.feed(b"\x1b]0;\xf0\x9f\x90\x8dcode.py | 9.2.7\x1b\\Graf: spust\r\n1, 2\r\n")
+        self.assertEqual(self.body(r), [(1.0, 2.0)])
+
     def test_sekvence_kurzoru_rozdelena_mezi_cteni(self):
         # ESC [ 2 K (smaz radek) rozdeleny mezi dve cteni - drive se bod ztratil
         r = D.PlotReader()
@@ -928,6 +941,120 @@ class PlotReaderTest(unittest.TestCase):
         self.assertEqual(r.pending, b"")
         self.assertEqual(r.feed(b"7\n"), 1)
         self.assertEqual(self.body(r), [(1.0, 7.0)])
+
+
+# ------------------------------------------------------------
+# Ulozeni hodnot grafu do CSV, plot --file, excel
+# ------------------------------------------------------------
+class PlotDataTest(unittest.TestCase):
+    def setUp(self):
+        self.root = Path(tempfile.mkdtemp(prefix="deska_data_"))
+        self.addCleanup(shutil.rmtree, self.root, True)
+        saved = {k: getattr(D, k) for k in ("PROJECT", "PLOT_DATA_DIR")}
+        self.addCleanup(lambda: [setattr(D, k, v) for k, v in saved.items()])
+        D.PROJECT, D.PLOT_DATA_DIR = self.root, self.root / "data"
+
+    def read(self, p, encoding="utf-8"):
+        return Path(p).read_text(encoding=encoding)
+
+    def opts(self, *argv):
+        return D.parse_args("cpy", ["plot", *argv])
+
+    def test_parse_tokens_zachova_zapis(self):
+        self.assertEqual(D.parse_tokens("402.15, 200, 0.155\r"), ["402.15", "200", "0.155"])
+        self.assertEqual(D.parse_tokens("(1, -2e-3)"), ["1", "-2e-3"])
+        self.assertIsNone(D.parse_tokens("Konec mereni (402 radku)."))
+
+    def test_soubor_az_s_prvnim_radkem_a_hlavicka(self):
+        s = D.PlotSaver(D.PLOT_DATA_DIR / "m.csv")
+        s.set_names(["cas [s]", "PWM", "rychlost [m/s]"])
+        self.assertFalse(D.PLOT_DATA_DIR.exists())          # zatim nic neprislo
+        s.row(["0.05", "0", "0.000"])
+        s.row(["0.10", "10", "0.002"])
+        s.close()
+        self.assertEqual(self.read(D.PLOT_DATA_DIR / "m.csv"),
+                         "cas [s],PWM,rychlost [m/s]\n0.05,0,0.000\n0.10,10,0.002\n")
+        self.assertEqual(s.files, [[D.PLOT_DATA_DIR / "m.csv", 2]])
+
+    def test_vychozi_jmena_a_chybejici_jmeno(self):
+        s = D.PlotSaver(self.root / "a.csv")
+        s.set_names(["cas", "", "rychlost"])
+        s.row(["1", "2", "3", "4"])
+        s.close()
+        self.assertEqual(self.read(self.root / "a.csv").splitlines()[0], "cas,2. cislo,rychlost,4. cislo")
+
+    def test_nova_jmena_novy_soubor_a_neprepise_existujici(self):
+        (self.root / "b.csv").write_text("stary\n", encoding="utf-8")
+        s = D.PlotSaver(self.root / "b.csv")
+        s.row(["1", "2"])
+        s.set_names(["t", "x"])
+        s.set_names(["t", "x"])                             # stejna jmena - stejny soubor
+        s.row(["3", "4"])
+        s.close()
+        self.assertEqual(self.read(self.root / "b.csv"), "stary\n")
+        self.assertEqual(self.read(self.root / "b_2.csv"), "1. cislo,2. cislo\n1,2\n")
+        self.assertEqual(self.read(self.root / "b_3.csv"), "t,x\n3,4\n")
+
+    def test_reader_uklada_vsechna_cisla(self):
+        s = D.PlotSaver(self.root / "c.csv")
+        r = D.PlotReader(D.SeriesBuffer(x_col=2, y_cols=[3]), saver=s)
+        r.feed(b"\x1b\\#plot: cas, PWM, rychlost\r\nAhoj\r\n0.05, 0, 0.000\r\n0.10, 10")
+        self.assertEqual(self.read(self.root / "c.csv"), "cas,PWM,rychlost\n0.05,0,0.000\n")  # flush
+        r.feed(b", 0.002\r\n")
+        s.close()
+        self.assertEqual(self.read(self.root / "c.csv").splitlines()[-1], "0.10,10,0.002")
+
+    def test_volby_save(self):
+        self.assertIsNone(D.plot_save_path(self.opts("--no-save")))
+        self.assertEqual(D.plot_save_path(self.opts("--save=rozjezd")), D.PLOT_DATA_DIR / "rozjezd.csv")
+        self.assertEqual(D.plot_save_path(self.opts("--save=rozjezd.CSV")), D.PLOT_DATA_DIR / "rozjezd.CSV")
+        self.assertEqual(D.plot_save_path(self.opts("--save=mereni/a")), self.root / "mereni" / "a.csv")
+        p = D.plot_save_path(self.opts())
+        self.assertEqual(p.parent, D.PLOT_DATA_DIR)
+        self.assertRegex(p.name, r"^graf_\d{4}-\d\d-\d\d_\d\d-\d\d-\d\d\.csv$")
+        for argv in (("--save",), ("--save=a", "--no-save")):
+            with self.subTest(argv=argv), self.assertRaises(D.CpyError):
+                D.plot_save_path(self.opts(*argv))
+
+    def test_file_a_last(self):
+        D.PLOT_DATA_DIR.mkdir()
+        stary, novy = D.PLOT_DATA_DIR / "stary.csv", D.PLOT_DATA_DIR / "novy.csv"
+        for p, t in ((stary, 1000), (novy, 2000), (D.PLOT_DATA_DIR / "novy_excel.csv", 3000)):
+            p.write_text("1,2\n", encoding="utf-8")
+            os.utime(p, (t, t))
+        self.assertEqual(D.plot_file_option(self.opts("--file=last")), novy)    # _excel se preskoci
+        self.assertEqual(D.plot_file_option(self.opts("--file=stary")), stary)  # bez .csv, z data/
+        self.assertIsNone(D.plot_file_option(self.opts()))
+        for argv in (("--file",), ("--file=last", "--no-save"), ("--file=neni",)):
+            with self.subTest(argv=argv), self.assertRaises(D.CpyError):
+                D.plot_file_option(self.opts(*argv))
+
+    def test_nacteni_ulozeneho_mereni(self):
+        p = self.root / "m.csv"
+        p.write_text("cas [s],2. cislo,rychlost\n0.05,0,0.000\n\n0.10,10,0.002\n", encoding="utf-8")
+        r = D.PlotReader(D.SeriesBuffer(max_points=None))
+        self.assertEqual(D.load_plot_file(r, p), 2)
+        self.assertEqual(r.names, ["cas [s]", "", "rychlost"])   # vychozi jmeno = bez jmena
+        self.assertEqual(list(zip(r.buf.x, *r.buf.ys)), [(0.05, 0.0, 0.0), (0.10, 10.0, 0.002)])
+        bez = self.root / "bez.csv"
+        bez.write_text("1. cislo,2. cislo\n1,2\n", encoding="utf-8")
+        r = D.PlotReader()
+        self.assertEqual(D.load_plot_file(r, bez), 1)
+        self.assertEqual(r.names, [])
+
+    def test_excel(self):
+        src = self.root / "m.csv"
+        src.write_text("čas [s],PWM,rychlost\n0.05,0,0.000\n12.5,-3,1e-05\n", encoding="utf-8")
+        dst, n = D.csv_to_excel(src)
+        self.assertEqual((dst, n), (self.root / "m_excel.csv", 2))
+        self.assertEqual(dst.read_bytes()[:3], b"\xef\xbb\xbf")                 # BOM pro Excel
+        self.assertEqual(dst.read_bytes().decode("utf-8-sig"),                 # konce radku \r\n
+                         "čas [s];PWM;rychlost\r\n0,05;0;0,000\r\n12,5;-3;1e-05\r\n")
+        r = D.PlotReader()
+        with self.assertRaises(D.CpyError):                     # excel soubor graf nekresli
+            D.load_plot_file(r, dst)
+        with self.assertRaises(D.CpyError):                     # ani se znovu neprevadi
+            D.csv_to_excel(dst)
 
 
 # ------------------------------------------------------------

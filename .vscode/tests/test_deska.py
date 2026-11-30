@@ -317,6 +317,19 @@ def priklad_graf_tests(copy):
     rc, out = run(copy, "cpy", "files")
     R.check("priklad: na desku jde code.py, docs/ ne", rc == 0 and "code.py" in files_listing(out)
             and not any(f.startswith("docs/") for f in files_listing(out)), out)
+    # ulozena mereni z prikladu (Graf.md, kapitola 9): kresli se bez desky (MPLBACKEND=Agg)
+    for soubor, volby, radku in (("graf_motor_rozjezd.csv", ("--y2=3",), 416),
+                                 ("graf_motor_charakteristika.csv", ("--x=2", "--y=3"), 26)):
+        rc, out = run(copy, "cpy", "plot", f"--file=docs/priklady/{soubor}", *volby, timeout=120)
+        R.check(f"priklad: cpy plot --file=docs/priklady/{soubor} {' '.join(volby)}",
+                rc == 0 and f"{radku} radku cisel" in out, out)
+    rc, out = run(copy, "cpy", "excel", "docs/priklady/graf_motor_rozjezd.csv", timeout=60)
+    excel = priklady / "graf_motor_rozjezd_excel.csv"
+    R.check("priklad: cpy excel docs/priklady/graf_motor_rozjezd.csv -> ..._excel.csv",
+            rc == 0 and excel.is_file()
+            and excel.read_bytes().decode("utf-8-sig").startswith("cas [s];PWM;rychlost [m/s]"), out)
+    rc, out = run(copy, "cpy", "plot", "--file=last", timeout=60)
+    R.check("priklad: --file=last ukazky v docs/ nebere (jen data/)", rc == 1 and "data/" in out, out)
 
 
 def coverage_tests(copy):
@@ -543,6 +556,25 @@ def offline_tests(proj):
     (proj / "pc" / "tests" / "test_falesny_cas.py").unlink()
     rc, out = run(proj, "mpy", "plot", "--x=0", timeout=60)
     R.check("mpy plot --x=0 -> chyba volby driv, nez se hleda deska", rc == 1 and "Volba --x" in out, out)
+    # ulozene mereni: excel a plot --file bez desky (MPLBACKEND=Agg - okno se neotevre)
+    data = proj / "data"
+    rc, out = run(proj, "cpy", "excel", timeout=60)
+    R.check("cpy excel bez ulozeneho mereni -> chyba s radou", rc == 1 and "plot" in out, out)
+    data.mkdir(exist_ok=True)
+    (data / "mereni.csv").write_text("cas [s],PWM,rychlost [m/s]\n0.05,0,0.000\n0.10,10,0.002\n",
+                                     encoding="utf-8")
+    rc, out = run(proj, "mpy", "excel", timeout=60)
+    excel = data / "mereni_excel.csv"
+    R.check("mpy excel -> data/mereni_excel.csv (strednik, desetinna carka)",
+            rc == 0 and excel.is_file()
+            and excel.read_bytes().decode("utf-8-sig").splitlines()[1] == "0,05;0;0,000", out)
+    for tool in ("cpy", "mpy"):
+        rc, out = run(proj, tool, "plot", "--file=last", "--split", timeout=120)
+        R.check(f"{tool} plot --file=last -> nakresli ulozene mereni bez desky",
+                rc == 0 and "2 radku cisel" in out and "Nakresleno mereni: 2" in out, out)
+    rc, out = run(proj, "cpy", "plot", "--file=mereni_excel.csv", timeout=60)
+    R.check("cpy plot --file=<soubor pro Excel> -> chyba s radou", rc == 1 and "Excel" in out, out)
+    shutil.rmtree(data)
     (proj / "sim_cas.py").write_text(
         "import time\n"
         "a = time.monotonic()\n"
