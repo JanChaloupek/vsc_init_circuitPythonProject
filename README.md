@@ -6,7 +6,7 @@ Podrobné návody:
 - 🟦 **[MicroPython na BBC micro:bitu: jak se chová a na co si dát pozor](docs/MicroBit.md)**
 - 🔧 **[Jak fungují nástroje mpy a cpy (pro zvědavé a pro správce projektu)](docs/Nastroje.md)**
 - 📈 **[Graf hodnot z desky: průběh v čase, závislost X/Y, jména hodnot (cpy plot, mpy plot)](docs/Graf.md)**
-- 🕘 **[Historie změn šablony (verze 1.0 – 2.9, běhy kurzu)](docs/Historie.md)**
+- 🕘 **[Historie změn šablony (verze 1.0 – 2.10, běhy kurzu)](docs/Historie.md)**
 
 Tento repozitář obsahuje výchozí připravenou strukturu pro vývoj v **CircuitPythonu** (desky Pico:ed v1 a v2) i **MicroPythonu** (Pico:ed v2, BBC micro:bit a Raspberry Pi Pico) v editoru **Visual Studio Code**.
 
