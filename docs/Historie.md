@@ -8,13 +8,13 @@ Zdroj: git historie repozitáře [vsc_init_circuitPythonProject](https://github.
 
 ## 1. Číslování verzí
 
-Čísla verzí jsou **navržená zpětně** (2026-11-29) a vycházejí z čísel, která nesly samotné nástroje. V gitu je každá verze označená tagem `v1.0` … `v2.11` na posledním commitu dané verze, takže se lze ke kterékoli verzi vrátit (`git checkout v1.3`) nebo ji stáhnout jako ZIP z GitHubu (*Releases / Tags*).
+Čísla verzí jsou **navržená zpětně** (2026-11-29) a vycházejí z čísel, která nesly samotné nástroje. V gitu je každá verze označená tagem `v1.0` … `v2.12` na posledním commitu dané verze, takže se lze ke kterékoli verzi vrátit (`git checkout v1.3`) nebo ji stáhnout jako ZIP z GitHubu (*Releases / Tags*).
 
 | Řada | Období | Podle čeho | Hlavní nástroj |
 |---|---|---|---|
 | **0.x** | běh 1 | – (šablona ještě neexistovala) | editor Mu |
 | **1.x** | běh 2 a běh 3 | každé nové datum verze `copy.ps1` (`2025-02-22`, `2025-04-05`, `2025-04-27`, `2026-01-13`) = nová minor verze | `.vscode/copy.ps1` + Run on Save |
-| **2.x** | po běhu 3 (větev `develop`) | číslo `SCRIPT_VERSION` v `.vscode/deska.py` (2.0 – 2.11) | `.vscode/deska.py` (příkazy `cpy` a `mpy`) |
+| **2.x** | po běhu 3 (větev `develop`) | číslo `SCRIPT_VERSION` v `.vscode/deska.py` (2.0 – 2.12) | `.vscode/deska.py` (příkazy `cpy` a `mpy`) |
 
 Verze 1.7 a 1.8 jsou přechodné. Vznikly mezi poslední verzí `copy.ps1` a první verzí `deska.py`, kdy šablona používala sadu samostatných skriptů v PowerShellu. `deska.py` začala na 2.0, protože navázala na tyto skripty verze 1.x.
 
@@ -44,7 +44,8 @@ Verze 1.7 a 1.8 jsou přechodné. Vznikly mezi poslední verzí `copy.ps1` a prv
 | 2.8 | 2026-11-28 | po běhu 3 | `3bcd059` – `1d583a8` | simulace micro:bitu, unit testy `deska.py` |
 | 2.9 | 2026-11-29 | po běhu 3 | `532975c` – `efaeb3e` | pokrytí kódu testy, graf X/Y, návod `Graf.md` |
 | 2.10 | 2026-11-30 | po běhu 3 | `ef8be85` – `8740f1e` | ukládání hodnot grafu do CSV, `plot --file`, `excel`, `mpy monitor` |
-| 2.11 | 2026-11-30 | po běhu 3 | od `8740f1e` (= větev **`develop`**) | `monitor` ukládá záznam `.txt`, `plot --file` ho nakreslí, `Ctrl+C` bez `Terminate batch job` |
+| 2.11 | 2026-11-30 | po běhu 3 | `c7179ba` | `monitor` ukládá záznam `.txt`, `plot --file` ho nakreslí, `Ctrl+C` bez `Terminate batch job` |
+| 2.12 | 2026-11-30 | po běhu 3 | od `c7179ba` (= větev **`develop`**) | jména desek (`name`), výběr jménem, `identify` (blikání a jméno na displeji), `check` pozná disk jen pro čtení |
 
 ## 3. Větve repozitáře
 
@@ -55,7 +56,7 @@ Historie je lineární: žádná větev se neslučovala, větve jsou jen značky
 | `R_D-2025/2026` | `1db3340` (2025-12-16) | 1.3 | stav pro běh 3 (školní rok 2025/2026) |
 | `code.py` | `6ff60d3` (2025-12-16) | 1.3 + ukázka | stav 1.3 s ukázkovým `code.py` (blikání LED) |
 | `main` | `9b968ad` (2026-04-19) | 1.6 | poslední verze s `copy.ps1`, výchozí větev na GitHubu |
-| `develop` | tag `v2.11` (2026-11-30) | 2.11 | současná šablona s `deska.py` |
+| `develop` | tag `v2.12` (2026-11-30) | 2.12 | současná šablona s `deska.py` |
 
 ---
 
@@ -290,7 +291,7 @@ Vznikla z praktického testu grafu na desce Pico:ed (CircuitPython 9.2.7).
 - Nový příkaz `mpy monitor [--restart]`, stejný jako `cpy monitor`.
 - Celkem 203 testů šablony.
 
-### 2.11 – 2026-11-30 (větev `develop`)
+### 2.11 – 2026-11-30
 
 **Monitor ukládá záznam**
 
@@ -303,6 +304,21 @@ Vznikla z praktického testu grafu na desce Pico:ed (CircuitPython 9.2.7).
 - Nový hardwarový test: `monitor --restart` v nové konzoli přes `.cmd` spouštěč, `Ctrl+C`, kontrola, že se cmd neptá a že vznikl záznam.
 - Celkem 209 testů šablony bez desky (+ test monitoru na desce).
 
+### 2.12 – 2026-11-30 (větev `develop`)
+
+**Jména desek a která deska je která**
+
+- Nový příkaz `cpy name Robot1` / `mpy name Robot1`: jméno se uloží k UID čipu do `jmena_desek.json` u uživatele (vedle `hw_desek.json`). Platí pro CircuitPython i MicroPython, po `wipe` i po přehrání firmwaru, ale jen na tomto PC. Bez jména příkaz ukáže jména, `--clear` jméno zruší.
+- Jméno ukazují `devices`, nabídka `select` i panel (pole `name` v `devices --json` začíná jménem, nová pole `label` a `uid`).
+- `select Robot1` vybere desku jménem a uloží jméno, ne disk ani port. Deska se pak najde podle UID i po přepojení do jiného USB. Deska jiné platformy se vybrat nedá (`mpy select` desky s CircuitPythonem poradí `cpy select`).
+- Nový příkaz `cpy identify` / `mpy identify` (zkratka `blink`): ukáže, se kterou deskou nástroj pracuje. Program se zastaví, bliká LED (Pico:ed navíc displej a projede na něm jméno desky nebo port, micro:bit ukáže srdíčko a jméno) a program se spustí znovu. Na disk se nic nezapisuje.
+
+**`cpy check` pozná disk jen pro čtení**
+
+- Disk `CIRCUITPY`, který deska ohlásila jako chráněný proti zápisu, `check` dřív hlásil jako v pořádku. Teď ho pozná bez pokusu o zápis (příznak svazku ve Windows, `statvfs` jinde) a jednou zkusí automatický restart desky jako `upload`. Když disk zamyká `boot.py`, poradí ho smazat.
+- Testy na desce: `check` na disku, který restart odemkne, i na trvale zamčeném. Nová volba testů `--board K:` (disk, port nebo jméno) pustí testy jen na vybraných deskách.
+- Celkem 229 testů šablony bez desky.
+
 ---
 
 ## 7. Verze jednotlivých nástrojů
@@ -313,5 +329,5 @@ Vznikla z praktického testu grafu na desce Pico:ed (CircuitPython 9.2.7).
 | `copy.sh` | 2025-02-22 (2025-04-05) → 2025-04-05 → 2026-01-13 → nahrazen `deska.py` (2026-11-26) |
 | `setup.ps1` | 1.1 (2026-11-22) → 2.0 (2026-11-24) → 3.0 – 3.4 (2026-11-26) → 3.5 (2026-11-28) → 3.6 (2026-11-28) → 3.7 (2026-11-29) |
 | `setup.sh` | 3.0 (2026-11-26) → 3.2 – 3.5 (2026-11-26) → 3.6 (2026-11-28) → 3.7 (2026-11-29) |
-| `deska.py` | 2.0 – 2.4 (2026-11-26) → 2.5 – 2.6 (2026-11-27) → 2.7 – 2.8 (2026-11-28) → 2.9 (2026-11-29) → 2.10 – 2.11 (2026-11-30) |
+| `deska.py` | 2.0 – 2.4 (2026-11-26) → 2.5 – 2.6 (2026-11-27) → 2.7 – 2.8 (2026-11-28) → 2.9 (2026-11-29) → 2.10 – 2.12 (2026-11-30) |
 | MicroPython & CircuitPython Panel | 0.2.2 (2026-11-22) → 0.3.0 (2026-11-26) → 0.3.1 (2026-11-26) |

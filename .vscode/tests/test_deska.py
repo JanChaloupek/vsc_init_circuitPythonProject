@@ -7,6 +7,7 @@ studenti nechodi a co se nikdy nenahrava na desku). Spusteni z korene projektu:
     .venv\Scripts\python .vscode\tests\test_deska.py --hw       + pripojene desky
     .venv\Scripts\python .vscode\tests\test_deska.py --hw --all-boards
     .venv\Scripts\python .vscode\tests\test_deska.py --hw --only microbit
+    .venv\Scripts\python .vscode\tests\test_deska.py --hw --only cpy --board K:   jen deska K:
 
 Nejdriv se pusti unit testy cistych funkci (test_deska_unit.py: masky
 a pravidla nahravani, zmenseni, slouceni programu, profil desky), pak
@@ -1057,10 +1058,21 @@ def hw_circuitpython(proj, dev):
                     rc == 0 and "restartuji celou desku" in out and "deska restartovana" in out
                     and mark in on_board and drive_writable(drive), out)
         (proj / "code.py").write_text(FILES["code.py"], encoding="utf-8")
+        locked = cp_lock(proj, env, drive, LOCK_ONCE_BOOT_PY)
+        R.check("zamceni disku, ktere po restartu pomine (pred cpy check)", locked)
+        if locked:
+            rc, out = run(proj, "cpy", "check", "--no-repl", env=auto)
+            R.check("cpy check na zamceny disk -> pozna jen pro cteni (bez zapisu), restart, disk zapisovatelny",
+                    rc == 0 and "je jen pro cteni" in out and "restartuji celou desku" in out
+                    and "zase zapisovatelny" in out and drive_writable(drive), out)
         # disk jen pro cteni, ktery restart nespravi (boot.py zamkne disk pri kazdem startu)
         locked = cp_lock(proj, env, drive, LOCK_BOOT_PY)
         R.check("zamceni disku pres boot.py (disk je pro PC jen pro cteni)", locked)
         if locked:
+            rc, out = run(proj, "cpy", "check", "--no-repl", env=auto)
+            R.check("cpy check na trvale zamceny disk -> restart nepomohl, chyba a rady",
+                    rc == 1 and "restartuji celou desku" in out and "automaticky restart desky nepomohl" in out
+                    and "zustava jen pro cteni" in out, out)
             (proj / "code.py").write_text(FILES["code.py"] + "# zmena\n", encoding="utf-8")
             rc, out = run(proj, "cpy", "save", "code.py", env={**env, "DESKA_AUTO_RESTART_PAUSE": "0"})
             R.check("cpy save na zamceny disk -> automaticky restart, deska se vrati, zapis znovu, "
@@ -1193,9 +1205,18 @@ def hw_micropython(proj, dev, profile):
                 rc == 0 and back and rc2 == 0, out + out2)
 
 
-def hw_tests(proj, all_boards, only):
+def board_matches(dev, boards):
+    """Je deska v seznamu --board (disk 'K:' / 'K:\\', port 'COM8' nebo jmeno z cpy name;
+    bez ohledu na velikost pismen)?"""
+    keys = {str(dev.get(k) or "").rstrip("\\/").upper() for k in ("drive", "port", "label")} - {""}
+    return any(b.rstrip("\\/").upper() in keys for b in boards)
+
+
+def hw_tests(proj, all_boards, only, boards=None):
     rc, out = run(proj, "devices", "--json")
     devices = json.loads(out)["devices"]
+    if boards:
+        devices = [d for d in devices if board_matches(d, boards)]
     chosen = {"cpy": [], "pico": [], "microbit": []}
     for d in devices:
         if d["platform"] == "circuitpython" and d.get("drive") and d.get("port"):
@@ -1250,6 +1271,8 @@ def main():
     ap.add_argument("--all-boards", action="store_true", help="vsechny pripojene desky, ne jen jednu z kazde platformy")
     ap.add_argument("--only", nargs="*", choices=("unit", "offline", "cpy", "pico", "microbit"),
                     help="jen nektere casti (unit = ciste funkce, offline = prikazy bez desky)")
+    ap.add_argument("--board", nargs="*", metavar="DISK_NEBO_PORT",
+                    help="jen tyto desky (napr. K: COM8) - ostatni pripojene desky se nemeni")
     args = ap.parse_args()
     only = set(args.only or [])
     t0 = time.monotonic()
@@ -1262,7 +1285,7 @@ def main():
         if not only or "offline" in only:
             offline_tests(proj)
         if args.hw:
-            hw_tests(proj, args.all_boards, only - {"unit", "offline"})
+            hw_tests(proj, args.all_boards, only - {"unit", "offline"}, args.board)
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
     print()

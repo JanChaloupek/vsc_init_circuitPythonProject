@@ -1108,6 +1108,235 @@ class PlotDataTest(unittest.TestCase):
 
 
 # ------------------------------------------------------------
+# cpy check: disk jen pro cteni -> automaticky restart desky
+# ------------------------------------------------------------
+class CheckWritableTest(unittest.TestCase):
+    """cp_check_writable: zjisteni bez zapisu (drive_read_only) a jeden
+    automaticky restart desky (cp_auto_restart) jako pri nahravani."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.F, self.G = Path(tmp.name) / "F", Path(tmp.name) / "G"     # disky desky pred a po restartu
+        self.F.mkdir()
+        self.G.mkdir()
+        self.ro = {}                                # disk -> jen pro cteni?
+        self.restarty = []
+        self.restart_vrati = None
+        for jmeno in ("drive_read_only", "cp_auto_restart"):
+            self.addCleanup(setattr, D, jmeno, getattr(D, jmeno))
+        self.addCleanup(D._AUTO_RESTART.update, dict(D._AUTO_RESTART))
+        D._AUTO_RESTART.update(tried=False, restarted=False)
+        D.drive_read_only = lambda d: self.ro.get(str(d), False)
+
+        def restart(board, drive, report):
+            self.restarty.append(str(drive))
+            report("restartuji", "warn")
+            if self.restart_vrati:
+                D._AUTO_RESTART["restarted"] = True
+            return self.restart_vrati
+        D.cp_auto_restart = restart
+
+    def check(self):
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            vysledek = D.cp_check_writable(SimpleNamespace(), self.F)
+        return vysledek, buf.getvalue()
+
+    def test_zapisovatelny_bez_restartu(self):
+        (disk, ok), out = self.check()
+        self.assertEqual((disk, ok, self.restarty, out), (self.F, True, [], ""))
+
+    def test_nejde_zjistit_bez_restartu(self):
+        D.drive_read_only = lambda d: None
+        (_, ok), _ = self.check()
+        self.assertTrue(ok)
+        self.assertEqual(self.restarty, [])
+
+    def test_jen_pro_cteni_restart_pomohl(self):
+        self.ro[str(self.F)] = True
+        self.restart_vrati = self.G                 # po restartu jine pismeno
+        (disk, ok), out = self.check()
+        self.assertEqual((disk, ok, self.restarty), (self.G, True, [str(self.F)]))
+        self.assertIn("jen pro cteni", out)
+        self.assertIn("zase zapisovatelny", out)
+
+    def test_restart_se_nezkusil(self):
+        """Napr. port obsazeny nebo restart pred chvili."""
+        self.ro[str(self.F)] = True
+        (disk, ok), out = self.check()
+        self.assertEqual((disk, ok), (self.F, False))
+        self.assertIn("ERROR", out)
+        self.assertIn("cpy reset --hard", out)       # rady CP_WRITE_TIPS
+        self.assertIn("odpoj USB kabel", out)
+
+    def test_zamyka_boot_py(self):
+        """boot.py se storage.remount: jen rada smazat boot.py, ne 'restartuj'."""
+        self.ro[str(self.F)] = True
+        (self.F / "boot.py").write_text('import storage\nstorage.remount("/", readonly=False)\n', encoding="utf-8")
+        (disk, ok), out = self.check()
+        self.assertFalse(ok)
+        self.assertIn("os.remove('/boot.py')", out)
+        self.assertNotIn("odpoj USB kabel", out)
+
+    def test_restart_nepomohl(self):
+        self.ro[str(self.F)] = self.ro[str(self.G)] = True
+        self.restart_vrati = self.G
+        (disk, ok), out = self.check()
+        self.assertEqual((disk, ok), (self.G, False))
+        self.assertIn("automaticky restart desky nepomohl", out)
+        self.assertNotIn("restartuj desku", out)
+
+
+class DriveReadOnlyTest(unittest.TestCase):
+    def test_neexistujici_disk(self):
+        if D.IS_WIN:
+            import string
+            import ctypes
+            mask = ctypes.windll.kernel32.GetLogicalDrives()
+            volne = [p for i, p in enumerate(string.ascii_uppercase) if not (mask >> i) & 1]
+            self.assertIsNone(D.drive_read_only(Path(volne[-1] + ":\\")))
+        else:
+            self.assertIsNone(D.drive_read_only(Path("/neexistujici/cesta/deska")))
+
+    def test_temp_je_zapisovatelny(self):
+        self.assertFalse(D.drive_read_only(Path(tempfile.gettempdir()).anchor if D.IS_WIN
+                                           else Path(tempfile.gettempdir())))
+
+
+# ------------------------------------------------------------
+# Jmena desek (cpy name / mpy name, select podle jmena)
+# ------------------------------------------------------------
+class BoardNameTest(unittest.TestCase):
+    """Jmena se ukladaji k UID; NAMES_FILE a ACTIVE_FILE jsou v docasne slozce,
+    pripojene desky (disky a porty) jsou falesne."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.tmp = Path(tmp.name)
+        self.drives = {}                            # disk -> UID z boot_out.txt
+        self.ports = []                             # falesne porty
+        self.devices = []                           # co vrati collect_devices
+        for jmeno in ("NAMES_FILE", "ACTIVE_FILE", "find_drives", "read_boot_out", "list_ports",
+                      "collect_devices", "is_micropython_port"):
+            self.addCleanup(setattr, D, jmeno, getattr(D, jmeno))
+        D.NAMES_FILE = self.tmp / "jmena_desek.json"
+        D.ACTIVE_FILE = self.tmp / ".active_device.json"
+        D.find_drives = lambda label: [Path(d) for d in self.drives] if label == D.DRIVE_LABEL else []
+        D.read_boot_out = lambda d: {"line": "", "board_id": "", "uid": self.drives.get(str(d), "")}
+        D.list_ports = lambda: list(self.ports)
+        D.collect_devices = lambda: list(self.devices)
+        D.is_micropython_port = lambda p: p.mp
+
+    def port(self, device, serial, mp=True):
+        self.ports.append(SimpleNamespace(device=device, serial_number=serial, mp=mp))
+
+    def cmd(self, tool, uid, *args, clear=False):
+        opts = SimpleNamespace(args=list(args), has=lambda f: clear and f == "clear")
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            D.board_name_cmd(tool, uid, "X", opts)
+        return buf.getvalue()
+
+    def test_ulozeni_a_cteni(self):
+        D.save_name("abc1", "Robot 1")
+        self.assertEqual(D.name_of("ABC1"), "Robot 1")
+        self.assertEqual(D.uid_of_name("robot 1"), "ABC1")     # bez ohledu na velikost pismen
+        self.assertEqual(D.with_board_name("Pico:ed", "abc1"), "Robot 1 - Pico:ed")
+        self.assertEqual(D.with_board_name("Pico:ed", "jine"), "Pico:ed")
+        D.save_name("ABC1", None)
+        self.assertIsNone(D.name_of("ABC1"))
+
+    def test_jmeno_ma_jen_jedna_deska(self):
+        D.save_name("A", "Robot1")
+        with self.assertRaises(D.CpyError):
+            D.save_name("B", "robot1")
+        D.save_name("A", "Robot1")                  # stejna deska znovu - v poradku
+
+    def test_kontrola_jmena(self):
+        self.assertEqual(D.check_board_name("  Žlutý robot_2 "), "Žlutý robot_2")
+        for spatne in ("", " ", "x" * 25, "COM5", "f:", "F:\\", "auto", "-robot", "a/b", "a:b"):
+            with self.subTest(jmeno=spatne), self.assertRaises(D.CpyError):
+                D.check_board_name(spatne)
+
+    def test_resolve_cpy_disk_podle_uid(self):
+        D.save_name("UID1", "Robot1")
+        self.drives = {"G:\\": "uid1"}              # deska dostala jine pismeno disku
+        self.assertEqual(D.resolve_board_name("robot1", "cpy"), "G:\\")
+        self.assertEqual(D.resolve_board_name("F:\\", "cpy"), "F:\\")     # neni jmeno -> beze zmeny
+
+    def test_resolve_mpy_port_podle_uid(self):
+        D.save_name("UID2", "Mikro")
+        self.port("COM12", "uid2")
+        self.assertEqual(D.resolve_board_name("Mikro", "mpy"), "COM12")
+        self.ports.clear()
+        self.assertEqual(D.resolve_board_name("Mikro", "mpy"), "Mikro")    # neni pripojena
+
+    def test_resolve_jen_port_te_platformy(self):
+        """Deska s CircuitPythonem (port bez disku) neni vyber pro mpy a naopak."""
+        D.save_name("UID3", "PE1")
+        self.port("COM9", "UID3", mp=False)
+        self.assertEqual(D.resolve_board_name("PE1", "mpy"), "PE1")       # pro mpy neni pripojena
+        self.assertEqual(D.resolve_board_name("PE1", "cpy"), "COM9")
+
+    def test_select_desky_jine_platformy_chyba(self):
+        D.save_name("UID3", "PE1")
+        self.devices = [{"platform": "circuitpython", "tool": "cpy", "uid": "UID3"}]
+        with self.assertRaises(D.CpyError) as e, contextlib.redirect_stdout(io.StringIO()):
+            D.select_by_name("mpy", "PE1")
+        self.assertIn("cpy select PE1", str(e.exception))
+        self.assertIsNone(D.load_active_raw("mpy"))                      # nic se neulozilo
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertTrue(D.select_by_name("cpy", "pe1"))
+        self.assertEqual(D.load_active_raw("cpy"), "PE1")
+
+    def test_select_podle_jmena_uklada_jmeno(self):
+        D.save_name("UID1", "Robot1")
+        self.drives = {"G:\\": "UID1"}
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertTrue(D.select_by_name("cpy", "ROBOT1"))
+            self.assertFalse(D.select_by_name("cpy", "nikdo"))
+        self.assertEqual(D.load_active_raw("cpy"), "Robot1")
+        self.assertEqual(D.load_active_target("cpy"), "G:\\")
+        self.drives = {"H:\\": "UID1"}              # po pripojeni jinam
+        self.assertEqual(D.load_active_target("cpy"), "H:\\")
+
+    def test_prikaz_name_prejmenuje_i_vyber(self):
+        out = self.cmd("cpy", "UID1", "Robot1")
+        self.assertIn("se jmenuje 'Robot1'", out)
+        D.save_active_target("cpy", "Robot1")
+        self.cmd("cpy", "UID1", "Modry", "robot")    # vic slov = jedno jmeno
+        self.assertEqual(D.name_of("UID1"), "Modry robot")
+        self.assertEqual(D.load_active_raw("cpy"), "Modry robot")
+        out = self.cmd("cpy", "UID1")
+        self.assertIn("jmeno 'Modry robot'", out)
+        self.cmd("cpy", "UID1", clear=True)
+        self.assertIsNone(D.name_of("UID1"))
+        self.assertIsNone(D.load_active_raw("cpy"))  # vyber podle zruseneho jmena zrusen
+
+    def test_bez_uid_chyba(self):
+        with self.assertRaises(D.CpyError):
+            self.cmd("mpy", "", "Robot1")
+
+
+class IdentifyTest(unittest.TestCase):
+    """cpy/mpy identify: text pro displej a kod, ktery se posle na desku."""
+
+    def test_text_bez_diakritiky(self):
+        self.assertEqual(D.display_text("Žlutý robot"), "Zluty robot")
+        self.assertEqual(D.display_text("COM9"), "COM9")
+        self.assertEqual(D.display_text("ěščř"), "escr")
+        self.assertEqual(D.display_text("😀"), "?")
+
+    def test_kod_pro_desku_jde_prelozit(self):
+        for snippet in (D.CP_IDENTIFY_SNIPPET, D.MP_IDENTIFY_SNIPPET):
+            code = snippet % {"n": 20, "seconds": 5, "text": "Robot 'A'"}
+            compile(code, "identify", "exec")
+            self.assertIn(repr("Robot 'A'"), code)        # text jako retezec Pythonu (i s uvozovkou)
+
+
+# ------------------------------------------------------------
 # Prohlizec pro test --html (otevira se jen pri spusteni clovekem)
 # ------------------------------------------------------------
 class OpenBrowserTest(unittest.TestCase):
