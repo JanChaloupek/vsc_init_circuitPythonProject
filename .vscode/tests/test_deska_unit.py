@@ -906,6 +906,15 @@ class PlotReaderTest(unittest.TestCase):
         self.assertEqual(r.feed(b".7\x1b\\1, 2\r\n"), 1)
         self.assertEqual(self.body(r), [(1.0, 2.0)])
 
+    def test_osirely_konec_titulku_pred_hlavickou(self):
+        # skutecny zachyt z Pico:ed (CircuitPython 9.2.7): ESC \ bez zacatku
+        # titulku pred radkem #plot: - jmena se drive nenacetla
+        r = D.PlotReader()
+        r.feed(b"\x1b\\#plot: cas [s], PWM, rychlost [m/s]\r\n2830.19, 0, 0.000\r\n")
+        self.assertEqual(r.names, ["cas [s]", "PWM", "rychlost [m/s]"])
+        self.assertEqual(self.body(r), [(2830.19, 0.0, 0.0)])
+        self.assertEqual(r.feed(b"\x1b\\1, 2\r\n"), 1)  # i pred cisly
+
     def test_sekvence_kurzoru_rozdelena_mezi_cteni(self):
         # ESC [ 2 K (smaz radek) rozdeleny mezi dve cteni - drive se bod ztratil
         r = D.PlotReader()
