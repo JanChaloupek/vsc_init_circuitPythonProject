@@ -574,6 +574,14 @@ def offline_tests(proj):
                 rc == 0 and "2 radku cisel" in out and "Nakresleno mereni: 2" in out, out)
     rc, out = run(proj, "cpy", "plot", "--file=mereni_excel.csv", timeout=60)
     R.check("cpy plot --file=<soubor pro Excel> -> chyba s radou", rc == 1 and "Excel" in out, out)
+    (data / "monitor_test.txt").write_text("soft reboot\n#plot: cas, PWM\n0.1, 10\nAhoj\n0.2, 20\n"
+                                           "Traceback (most recent call last):\n", encoding="utf-8")
+    rc, out = run(proj, "mpy", "plot", "--file=monitor_test", timeout=120)
+    R.check("mpy plot --file=<zaznam monitoru .txt> -> text preskoci, nakresli cisla",
+            rc == 0 and "2 radku cisel" in out, out)
+    rc, out = run(proj, "cpy", "excel", "monitor_test.txt", timeout=60)
+    R.check("cpy excel <zaznam monitoru .txt> -> chyba s radou (plot --file)",
+            rc == 1 and "plot --file" in out, out)
     shutil.rmtree(data)
     (proj / "sim_cas.py").write_text(
         "import time\n"
@@ -784,17 +792,57 @@ def mp_restore(port, backup, entries, proj):
 
 
 # ------------------------------------------------------------
+# Zaznam monitoru: monitor --restart v nove konzoli pres .cmd spoustec
+# (jako .\mpy.cmd), Ctrl+C -> konec bez 'Terminate batch job (Y/N)?'
+# a vystup ulozeny v data/monitor_*.txt
+# ------------------------------------------------------------
+def monitor_test(proj, tool, env):
+    if not IS_WIN:
+        return None, "jen ve Windows (klavesy se posilaji do nove konzole)"
+    data = proj / "data"
+    shutil.rmtree(data, ignore_errors=True)
+    tmp = Path(tempfile.mkdtemp(prefix="deska_monitor_"))
+    spoustec = tmp / "spust.cmd"                # jako mpy.cmd / cpy.cmd, ale s Pythonem testu
+    # cmd.exe cte .cmd v kodove strance OEM (cesta muze mit diakritiku: "Zaklady" s carkou)
+    spoustec.write_text(f'@echo off\r\n"{PY}" "{proj / ".vscode" / "deska.py"}" %*\r\n', encoding="oem")
+    text, after = console_keys(proj, env, f'"{spoustec}" {tool} monitor --restart',
+                               [("\x03", ord("C"), True)], tmp / "after.txt", settle=12)
+    logs = sorted(data.glob("monitor_*.txt"))
+    obsah = logs[0].read_text(encoding="utf-8") if logs else ""
+    shutil.rmtree(tmp, ignore_errors=True)
+    shutil.rmtree(data, ignore_errors=True)
+    ok = ("Sledovani ukonceno" in text and "Terminate batch job" not in text and after
+          and len(logs) == 1 and obsah.strip() != "" and "Ulozeno: data/monitor_" in text)
+    return ok, f"{text}\n--- zaznam ({len(logs)} soubor) ---\n{obsah[-2000:]}"
+
+
+# ------------------------------------------------------------
 # REPL pres novou konzoli (Windows): posle 1+1, Enter, Ctrl+C, Ctrl+]
 # ------------------------------------------------------------
 def repl_test(proj, tool, env):
     if not IS_WIN:
         return None, "jen ve Windows (klavesy se posilaji do nove konzole)"
+    tmp = Path(tempfile.mkdtemp(prefix="deska_repl_"))
+    keys = [(c, ord(c) if c.isdigit() else 0xBB, False) for c in "1+1"]
+    keys += [("\r", 0x0D, False), ("\x03", ord("C"), True), ("\x1d", 0xDD, True)]
+    text, after = console_keys(proj, env, f'"{PY}" "{proj / ".vscode" / "deska.py"}" {tool} repl',
+                               keys, tmp / "after.txt")
+    shutil.rmtree(tmp, ignore_errors=True)
+    lines = [x.strip() for x in text.splitlines()]
+    ok = "2" in lines and "Terminate batch job" not in text and "REPL ukoncen" in text and after
+    return ok, text
+
+
+def console_keys(proj, env, command, keys, marker, settle=10):
+    """Spusti prikaz v nove konzoli (cmd /c ... & echo AFTER > marker), po
+    settle sekundach do ni posle klavesy (znak, virtualni kod, s Ctrl) a precte
+    obrazovku. Vraci (text obrazovky, zda prikaz skoncil a cmd pokracoval).
+    Kdyby se cmd ptal 'Terminate batch job', odpovi Y (test pak selze na textu)."""
     import ctypes.wintypes as w
     k = ctypes.windll.kernel32
-    marker = Path(tempfile.mkdtemp(prefix="deska_repl_")) / "after.txt"
-    cmd = f'cmd /c ""{PY}" "{proj / ".vscode" / "deska.py"}" {tool} repl & echo AFTER> "{marker}""'
+    cmd = f'cmd /c "{command} & echo AFTER> "{marker}""'
     p = subprocess.Popen(cmd, cwd=proj, env=clean_env(env), creationflags=subprocess.CREATE_NEW_CONSOLE)
-    time.sleep(10)
+    time.sleep(settle)
 
     class KEY(ctypes.Structure):
         _fields_ = [("bKeyDown", w.BOOL), ("wRepeatCount", w.WORD), ("wVirtualKeyCode", w.WORD),
@@ -813,7 +861,8 @@ def repl_test(proj, tool, env):
     k.FreeConsole()
     if not k.AttachConsole(p.pid):
         p.kill()
-        return False, "AttachConsole selhal"
+        return "AttachConsole selhal", False
+    text = ""
     try:
         hin = k.CreateFileW("CONIN$", 0xC0000000, 3, None, 3, 0, None)
         hout = k.CreateFileW("CONOUT$", 0xC0000000, 3, None, 3, 0, None)
@@ -827,13 +876,10 @@ def repl_test(proj, tool, env):
             k.WriteConsoleInputW(hin, recs, 2, ctypes.byref(n))
             time.sleep(0.4)
 
-        for c in "1+1":
-            send(c, ord(c) if c.isdigit() else 0xBB)
-        send("\r", 0x0D)
-        time.sleep(1)
-        send("\x03", ord("C"), ctrl=True)
-        time.sleep(1.5)
-        send("\x1d", 0xDD, ctrl=True)
+        for ch, vk, ctrl in keys:
+            send(ch, vk, ctrl)
+            if ch in ("\r", "\x03"):
+                time.sleep(1.2)                 # odpoved desky / konec prikazu
         time.sleep(5)
         info = CSBI()
         k.GetConsoleScreenBufferInfo(hout, ctypes.byref(info))
@@ -853,10 +899,7 @@ def repl_test(proj, tool, env):
     time.sleep(1)
     if p.poll() is None:
         p.kill()
-    lines = [x.strip() for x in text.splitlines()]
-    ok = "2" in lines and "Terminate batch job" not in text and "REPL ukoncen" in text and marker.exists()
-    shutil.rmtree(marker.parent, ignore_errors=True)
-    return ok, text
+    return text, marker.exists()
 
 
 # ------------------------------------------------------------
@@ -994,6 +1037,11 @@ def hw_circuitpython(proj, dev):
             R.skip("cpy repl", text)
         else:
             R.check("cpy repl (1+1, Ctrl+C, Ctrl+])", ok, text)
+        ok, text = monitor_test(proj, "cpy", env)
+        if ok is None:
+            R.skip("cpy monitor", text)
+        else:
+            R.check("cpy monitor --restart pres .cmd: Ctrl+C bez 'Terminate batch job', zaznam v data/", ok, text)
         # disk jen pro cteni, ktery restart spravi -> automaticky restart a zapis projde
         auto = {**env, "DESKA_AUTO_RESTART_PAUSE": "0"}
         for cmd in (("save", "code.py"), ("upload",)):
@@ -1115,6 +1163,11 @@ def hw_micropython(proj, dev, profile):
             R.skip("mpy repl", text)
         else:
             R.check("mpy repl (1+1, Ctrl+C, Ctrl+])", ok, text)
+        ok, text = monitor_test(proj, "mpy", env)
+        if ok is None:
+            R.skip("mpy monitor", text)
+        else:
+            R.check("mpy monitor --restart pres .cmd: Ctrl+C bez 'Terminate batch job', zaznam v data/", ok, text)
     except Exception:
         R.check("bez neocekavane chyby testu", False, traceback.format_exc())
     finally:

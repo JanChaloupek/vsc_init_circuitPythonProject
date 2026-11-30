@@ -1056,6 +1056,56 @@ class PlotDataTest(unittest.TestCase):
         with self.assertRaises(D.CpyError):                     # ani se znovu neprevadi
             D.csv_to_excel(dst)
 
+    # --- zaznam monitoru (.txt) ---
+    def test_monitor_log(self):
+        log = D.MonitorLog(D.PLOT_DATA_DIR / "m.txt")
+        self.assertFalse(D.PLOT_DATA_DIR.exists())              # deska mlci = zadny soubor
+        log.feed(b"9.2.7\x1b\\soft reboot\r\n\x1b[2K\x1b[0GAuto-reload is on.\r\n")
+        log.feed(b"\x1b]0;\xf0\x9f\x90\x8dcode.py | 9.2.7\x1b\\Graf: spust\r\n1.5, 2")
+        self.assertEqual(log.lines, 3)                          # nedokonceny radek ceka
+        log.feed(b"0\r\nTraceback (most recent call last):")
+        log.close()                                             # posledni radek bez konce se zapise
+        self.assertEqual(log.path, D.PLOT_DATA_DIR / "m.txt")
+        self.assertEqual(log.lines, 5)
+        self.assertEqual(self.read(log.path),
+                         "soft reboot\nAuto-reload is on.\nGraf: spust\n1.5, 20\nTraceback (most recent call last):\n")
+        log2 = D.MonitorLog(D.PLOT_DATA_DIR / "m.txt")          # existujici se neprepise
+        log2.feed(b"x\n")
+        log2.close()
+        self.assertEqual(log2.path, D.PLOT_DATA_DIR / "m_2.txt")
+        log3 = D.MonitorLog(D.PLOT_DATA_DIR / "ticho.txt")
+        log3.close()
+        self.assertIsNone(log3.path)
+
+    def test_volby_save_monitoru(self):
+        self.assertEqual(D.monitor_save_path(self.opts("--save=ladeni")), D.PLOT_DATA_DIR / "ladeni.txt")
+        self.assertEqual(D.monitor_save_path(self.opts("--save=ladeni.txt")), D.PLOT_DATA_DIR / "ladeni.txt")
+        self.assertIsNone(D.monitor_save_path(self.opts("--no-save")))
+        self.assertRegex(D.monitor_save_path(self.opts()).name,
+                         r"^monitor_\d{4}-\d\d-\d\d_\d\d-\d\d-\d\d\.txt$")
+
+    def test_graf_ze_zaznamu_monitoru(self):
+        p = self.root / "m.txt"
+        p.write_bytes(b"Graf: spust .\\cpy plot\n#plot: cas [s], PWM, rychlost\n"
+                      b"0.05, 0, 0.000\nKonec mereni (2 radku).\n9.2.7\x1b\\0.10, 10, 0.002\n"
+                      b"Traceback (most recent call last):\n")
+        r = D.PlotReader(D.SeriesBuffer(max_points=None))
+        self.assertEqual(D.load_plot_file(r, p), 2)
+        self.assertEqual(r.names, ["cas [s]", "PWM", "rychlost"])
+        self.assertEqual(list(zip(r.buf.x, *r.buf.ys)), [(0.05, 0.0, 0.0), (0.10, 10.0, 0.002)])
+
+    def test_last_bere_i_zaznam_monitoru_excel_ne(self):
+        D.PLOT_DATA_DIR.mkdir()
+        csv_, txt = D.PLOT_DATA_DIR / "graf.csv", D.PLOT_DATA_DIR / "monitor.txt"
+        for p, t in ((csv_, 1000), (txt, 2000)):
+            p.write_text("1,2\n", encoding="utf-8")
+            os.utime(p, (t, t))
+        self.assertEqual(D.find_plot_file(None), txt)
+        self.assertEqual(D.find_plot_file("monitor"), txt)                  # pripona .txt se doplni
+        self.assertEqual(D.find_plot_file(None, kinds=(".csv",)), csv_)    # excel bez jmena
+        with self.assertRaises(D.CpyError):
+            D.plot_excel(D.parse_args("cpy", ["excel", "monitor.txt"]))
+
 
 # ------------------------------------------------------------
 # Prohlizec pro test --html (otevira se jen pri spusteni clovekem)

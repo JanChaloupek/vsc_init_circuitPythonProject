@@ -8,13 +8,13 @@ Zdroj: git historie repozitáře [vsc_init_circuitPythonProject](https://github.
 
 ## 1. Číslování verzí
 
-Čísla verzí jsou **navržená zpětně** (2026-11-29) a vycházejí z čísel, která nesly samotné nástroje. V gitu je každá verze označená tagem `v1.0` … `v2.10` na posledním commitu dané verze, takže se lze ke kterékoli verzi vrátit (`git checkout v1.3`) nebo ji stáhnout jako ZIP z GitHubu (*Releases / Tags*).
+Čísla verzí jsou **navržená zpětně** (2026-11-29) a vycházejí z čísel, která nesly samotné nástroje. V gitu je každá verze označená tagem `v1.0` … `v2.11` na posledním commitu dané verze, takže se lze ke kterékoli verzi vrátit (`git checkout v1.3`) nebo ji stáhnout jako ZIP z GitHubu (*Releases / Tags*).
 
 | Řada | Období | Podle čeho | Hlavní nástroj |
 |---|---|---|---|
 | **0.x** | běh 1 | – (šablona ještě neexistovala) | editor Mu |
 | **1.x** | běh 2 a běh 3 | každé nové datum verze `copy.ps1` (`2025-02-22`, `2025-04-05`, `2025-04-27`, `2026-01-13`) = nová minor verze | `.vscode/copy.ps1` + Run on Save |
-| **2.x** | po běhu 3 (větev `develop`) | číslo `SCRIPT_VERSION` v `.vscode/deska.py` (2.0 – 2.10) | `.vscode/deska.py` (příkazy `cpy` a `mpy`) |
+| **2.x** | po běhu 3 (větev `develop`) | číslo `SCRIPT_VERSION` v `.vscode/deska.py` (2.0 – 2.11) | `.vscode/deska.py` (příkazy `cpy` a `mpy`) |
 
 Verze 1.7 a 1.8 jsou přechodné. Vznikly mezi poslední verzí `copy.ps1` a první verzí `deska.py`, kdy šablona používala sadu samostatných skriptů v PowerShellu. `deska.py` začala na 2.0, protože navázala na tyto skripty verze 1.x.
 
@@ -43,7 +43,8 @@ Verze 1.7 a 1.8 jsou přechodné. Vznikly mezi poslední verzí `copy.ps1` a prv
 | 2.7 | 2026-11-28 | po běhu 3 | `e8e7f47` – `e45d035` | pravidla nahrávání `upload.toml`, `lib_cpy/`, `lib_mpy/` |
 | 2.8 | 2026-11-28 | po běhu 3 | `3bcd059` – `1d583a8` | simulace micro:bitu, unit testy `deska.py` |
 | 2.9 | 2026-11-29 | po běhu 3 | `532975c` – `efaeb3e` | pokrytí kódu testy, graf X/Y, návod `Graf.md` |
-| 2.10 | 2026-11-30 | po běhu 3 | od `ef8be85` (= větev **`develop`**) | ukládání hodnot grafu do CSV, `plot --file`, `excel`, `mpy monitor` |
+| 2.10 | 2026-11-30 | po běhu 3 | `ef8be85` – `8740f1e` | ukládání hodnot grafu do CSV, `plot --file`, `excel`, `mpy monitor` |
+| 2.11 | 2026-11-30 | po běhu 3 | od `8740f1e` (= větev **`develop`**) | `monitor` ukládá záznam `.txt`, `plot --file` ho nakreslí, `Ctrl+C` bez `Terminate batch job` |
 
 ## 3. Větve repozitáře
 
@@ -54,7 +55,7 @@ Historie je lineární: žádná větev se neslučovala, větve jsou jen značky
 | `R_D-2025/2026` | `1db3340` (2025-12-16) | 1.3 | stav pro běh 3 (školní rok 2025/2026) |
 | `code.py` | `6ff60d3` (2025-12-16) | 1.3 + ukázka | stav 1.3 s ukázkovým `code.py` (blikání LED) |
 | `main` | `9b968ad` (2026-04-19) | 1.6 | poslední verze s `copy.ps1`, výchozí větev na GitHubu |
-| `develop` | tag `v2.10` (2026-11-30) | 2.10 | současná šablona s `deska.py` |
+| `develop` | tag `v2.11` (2026-11-30) | 2.11 | současná šablona s `deska.py` |
 
 ---
 
@@ -266,7 +267,7 @@ Od běhu 2 je hlavní platformou **Pico:ed s CircuitPythonem** a editorem je **V
 - Příklad `docs/priklady/graf_motor.py` se simulovaným motorem kola a s testy.
 - Celkem 183 testů šablony.
 
-### 2.10 – 2026-11-30 (větev `develop`)
+### 2.10 – 2026-11-30
 
 Vznikla z praktického testu grafu na desce Pico:ed (CircuitPython 9.2.7).
 
@@ -289,6 +290,19 @@ Vznikla z praktického testu grafu na desce Pico:ed (CircuitPython 9.2.7).
 - Nový příkaz `mpy monitor [--restart]`, stejný jako `cpy monitor`.
 - Celkem 203 testů šablony.
 
+### 2.11 – 2026-11-30 (větev `develop`)
+
+**Monitor ukládá záznam**
+
+- `cpy monitor` / `mpy monitor` ukládá všechno, co deska vypíše, do `data/monitor_<datum>_<čas>.txt` (`--save=jmeno`, `--no-save`), stejně jako graf ukládá měření. Text je stejný jako na obrazovce (bez řídicích sekvencí a zbytků titulku), zapisuje se průběžně, takže chybová hláška před pádem desky v záznamu zůstane.
+- `plot --file` čte i záznam monitoru `.txt`, stejně jako živá data: text přeskočí, `#plot:` nastaví jména. `--file=last` bere nejnovější `.csv` i `.txt` v `data/`; `excel` převádí jen `.csv`.
+
+**Oprava: `Ctrl+C` v monitoru**
+
+- `Ctrl+C` ukončil `monitor`, ale `cmd.exe`, ve kterém běží `cpy.cmd` / `mpy.cmd`, se pak ptal `Terminate batch job (Y/N)?`. Monitor teď čte `Ctrl+C` (i `Ctrl+]`) jako klávesu, stejně jako REPL.
+- Nový hardwarový test: `monitor --restart` v nové konzoli přes `.cmd` spouštěč, `Ctrl+C`, kontrola, že se cmd neptá a že vznikl záznam.
+- Celkem 209 testů šablony bez desky (+ test monitoru na desce).
+
 ---
 
 ## 7. Verze jednotlivých nástrojů
@@ -299,5 +313,5 @@ Vznikla z praktického testu grafu na desce Pico:ed (CircuitPython 9.2.7).
 | `copy.sh` | 2025-02-22 (2025-04-05) → 2025-04-05 → 2026-01-13 → nahrazen `deska.py` (2026-11-26) |
 | `setup.ps1` | 1.1 (2026-11-22) → 2.0 (2026-11-24) → 3.0 – 3.4 (2026-11-26) → 3.5 (2026-11-28) → 3.6 (2026-11-28) → 3.7 (2026-11-29) |
 | `setup.sh` | 3.0 (2026-11-26) → 3.2 – 3.5 (2026-11-26) → 3.6 (2026-11-28) → 3.7 (2026-11-29) |
-| `deska.py` | 2.0 – 2.4 (2026-11-26) → 2.5 – 2.6 (2026-11-27) → 2.7 – 2.8 (2026-11-28) → 2.9 (2026-11-29) → 2.10 (2026-11-30) |
+| `deska.py` | 2.0 – 2.4 (2026-11-26) → 2.5 – 2.6 (2026-11-27) → 2.7 – 2.8 (2026-11-28) → 2.9 (2026-11-29) → 2.10 – 2.11 (2026-11-30) |
 | MicroPython & CircuitPython Panel | 0.2.2 (2026-11-22) → 0.3.0 (2026-11-26) → 0.3.1 (2026-11-26) |
