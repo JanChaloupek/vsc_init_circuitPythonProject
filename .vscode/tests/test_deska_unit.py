@@ -1441,6 +1441,24 @@ class FirmwareTest(unittest.TestCase):
         (Path(d.name) / "INFO_UF2.TXT").write_text("UF2 Bootloader v3.0\nModel: Raspberry Pi RP2\nBoard-ID: RPI-RP2\n")
         self.assertEqual(D.boot_drive_chip(Path(d.name)), "RP2040")
 
+    def test_po_nahrani_ceka_na_tuto_desku(self):
+        """Po flash se nesmi ohlasit disk JINE pripojene desky (chyba z 2026-12-01: po nahrani
+        MicroPythonu do Pica hlasil 'Firmware nahran: ... Pico 2 W' podle disku K:)."""
+        for jmeno in ("find_drives", "list_ports", "is_micropython_port"):
+            self.addCleanup(setattr, D, jmeno, getattr(D, jmeno))
+        drives, ports = [Path("K:/")], []
+        D.find_drives = lambda label: list(drives) if label == D.DRIVE_LABEL else []
+        D.list_ports = lambda: list(ports)
+        D.is_micropython_port = lambda p: p.mp
+        others, other_ports = {str(Path("K:/"))}, {"COM8"}
+        ports[:] = [SimpleNamespace(device="COM8", mp=False), SimpleNamespace(device="COM4", mp=True)]
+        self.assertEqual(D.flash_wait_back(others, other_ports, 1), (None, ports[1]))   # MicroPython
+        ports[:] = [SimpleNamespace(device="COM8", mp=False)]
+        drives.append(Path("I:/"))
+        self.assertEqual(D.flash_wait_back(others, other_ports, 1), (Path("I:/"), None))  # novy CIRCUITPY
+        drives.pop()
+        self.assertEqual(D.flash_wait_back(others, other_ports, 0.6), (None, None))      # nic noveho
+
     def test_firmware_sablony(self):
         """Kazdy .uf2 ve firmware/ je platny a pro cip podle jmena desky; README ho uvadi."""
         if not self.FW.is_dir():
@@ -1460,6 +1478,21 @@ class FirmwareTest(unittest.TestCase):
                 self.assertIn(p.name, readme)
         for p in self.FW.glob("*.hex"):
             self.assertIn(p.name, readme)
+
+
+class MicrobitSpaceTest(unittest.TestCase):
+    """Odhad mista na micro:bitu = hodnoty namerene zapisem do plna (MicroPython 2.1.1, 2026-12-01)."""
+
+    def test_hranice_bloku(self):
+        for size, bloky in ((1, 1), (118, 1), (119, 1), (120, 2), (244, 2), (245, 2), (246, 3),
+                            (370, 3), (371, 3), (372, 4)):
+            with self.subTest(velikost=size):
+                self.assertEqual(D.microbit_blocks("a.py", size), bloky)
+
+    def test_kapacita(self):
+        self.assertEqual(D.microbit_used([("_f", 20155)]), D.MICROBIT_V2_FS_SIZE)    # prazdna deska do plna
+        self.assertEqual(D.microbit_used([("main.py", 3174)]), 3276)               # 26 bloku
+        self.assertEqual(D.MICROBIT_V2_FS_SIZE - D.microbit_used([("main.py", 3174)]), 16884)  # namereno 16 879 + jmeno '_f' (5 B)
 
 
 class IdentifyTest(unittest.TestCase):

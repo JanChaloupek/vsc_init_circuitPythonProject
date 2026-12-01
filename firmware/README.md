@@ -19,6 +19,20 @@ Nejnovější stabilní firmware pro všechny desky, se kterými projekt počít
 
 CircuitPython je anglická verze (`en_US`) – hlášení chyb jsou anglicky, stejně jako na webu a v návodech Adafruit.
 
+### Soubory, u kterých deska není v názvu
+
+| Soubor | Pro desky | Proč |
+|---|---|---|
+| `RPI_PICO-20260824-v1.29.0.uf2` | Raspberry Pi Pico, **ELECFREAKS Pico:ed v1 i v2** | Pico:ed má stejný čip RP2040 a vlastní MicroPython nemá; displej, tlačítka a bzučák ovládají knihovny z `lib_mpy/picoed_v2_lib` |
+| `RPI_PICO_W-20260824-v1.29.0.uf2` | Raspberry Pi Pico W | jen W má Wi-Fi; na Pico bez W firmware W nedávejte |
+| `RPI_PICO2-20260824-v1.29.0.uf2` | Raspberry Pi Pico 2 | čip RP2350 |
+| `RPI_PICO2_W-20260824-v1.29.0.uf2` | Raspberry Pi Pico 2 W | čip RP2350, Wi-Fi |
+| `micropython-microbit-v2.1.1.hex` | BBC micro:bit **v2** (s logem a mikrofonem) | pro micro:bit v1 je jiný firmware (verze 1.x) |
+| `flash_nuke.uf2` | čip RP2040: Raspberry Pi Pico, Pico W, **ELECFREAKS Pico:ed v1 i v2** | soubor má bloky i pro RP2350, ale pro Pico 2 a Cytron je určený `rp2350_flash_nuke.uf2` |
+| `rp2350_flash_nuke.uf2` | čip RP2350: Raspberry Pi Pico 2, Pico 2 W, **Cytron MOTION 2350 Pro** | |
+
+Firmware pro jiný čip `cpy flash` odmítne (pozná RP2040 a RP2350 v souboru i na desce), takže omylem nahrát Pico 2 firmware do Pico:ed nejde.
+
 ## Jak nahrát firmware (Pico, Pico:ed, Cytron)
 
 **Deska teď běží s CircuitPythonem** (je vidět disk `CIRCUITPY`):
@@ -39,7 +53,10 @@ Po nahrání MicroPythonu se deska ovládá příkazy **`mpy`**, ne `cpy` (disk 
 
 ## micro:bit
 
-Soubor `micropython-microbit-v2.1.1.hex` přetáhněte na disk **`MICROBIT`**. Žlutá LED chvíli bliká, pak se micro:bit restartuje s MicroPythonem. (`cpy flash` je jen pro desky s čipem RP2040 / RP2350.)
+Soubor `micropython-microbit-v2.1.1.hex` přetáhněte na disk **`MICROBIT`**. Žlutá LED chvíli bliká, pak se micro:bit restartuje s MicroPythonem. Když se nahrání nepovede, objeví se na disku `FAIL.TXT` s důvodem. (`cpy flash` je jen pro desky s čipem RP2040 / RP2350.)
+
+> [!WARNING]
+> Nahrání firmwaru do micro:bitu **smaže všechny soubory na desce** (ověřeno 1. 12. 2026 při přechodu z 2.0.0 na 2.1.1). Pak projekt nahrajte znovu: `.\mpy upload`. U desek Pico a Pico:ed soubory po nahrání firmwaru zůstaly.
 
 ## Mazací firmware („nuke“) – když deska nejde oživit
 

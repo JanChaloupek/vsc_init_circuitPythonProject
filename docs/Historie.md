@@ -8,13 +8,13 @@ Zdroj: git historie repozitáře [vsc_init_circuitPythonProject](https://github.
 
 ## 1. Číslování verzí
 
-Čísla verzí jsou **navržená zpětně** (2026-11-29) a vycházejí z čísel, která nesly samotné nástroje. V gitu je každá verze označená tagem `v1.0` … `v2.13` na posledním commitu dané verze, takže se lze ke kterékoli verzi vrátit (`git checkout v1.3`) nebo ji stáhnout jako ZIP z GitHubu (*Releases / Tags*).
+Čísla verzí jsou **navržená zpětně** (2026-11-29) a vycházejí z čísel, která nesly samotné nástroje. V gitu je každá verze označená tagem `v1.0` … `v2.14` na posledním commitu dané verze, takže se lze ke kterékoli verzi vrátit (`git checkout v1.3`) nebo ji stáhnout jako ZIP z GitHubu (*Releases / Tags*).
 
 | Řada | Období | Podle čeho | Hlavní nástroj |
 |---|---|---|---|
 | **0.x** | běh 1 | – (šablona ještě neexistovala) | editor Mu |
 | **1.x** | běh 2 a běh 3 | každé nové datum verze `copy.ps1` (`2025-02-22`, `2025-04-05`, `2025-04-27`, `2026-01-13`) = nová minor verze | `.vscode/copy.ps1` + Run on Save |
-| **2.x** | po běhu 3 (větev `develop`) | číslo `SCRIPT_VERSION` v `.vscode/deska.py` (2.0 – 2.13) | `.vscode/deska.py` (příkazy `cpy` a `mpy`) |
+| **2.x** | po běhu 3 (větev `develop`) | číslo `SCRIPT_VERSION` v `.vscode/deska.py` (2.0 – 2.14) | `.vscode/deska.py` (příkazy `cpy` a `mpy`) |
 
 Verze 1.7 a 1.8 jsou přechodné. Vznikly mezi poslední verzí `copy.ps1` a první verzí `deska.py`, kdy šablona používala sadu samostatných skriptů v PowerShellu. `deska.py` začala na 2.0, protože navázala na tyto skripty verze 1.x.
 
@@ -46,7 +46,8 @@ Verze 1.7 a 1.8 jsou přechodné. Vznikly mezi poslední verzí `copy.ps1` a prv
 | 2.10 | 2026-11-30 | po běhu 3 | `ef8be85` – `8740f1e` | ukládání hodnot grafu do CSV, `plot --file`, `excel`, `mpy monitor` |
 | 2.11 | 2026-11-30 | po běhu 3 | `c7179ba` | `monitor` ukládá záznam `.txt`, `plot --file` ho nakreslí, `Ctrl+C` bez `Terminate batch job` |
 | 2.12 | 2026-11-30 | po běhu 3 | `e7f2918` | jména desek (`name`), výběr jménem, `identify` (blikání a jméno na displeji), `check` pozná disk jen pro čtení |
-| 2.13 | 2026-12-01 | po běhu 3 | od `e7f2918` (= větev **`develop`**) | katalog příkazů: `help <prikaz>`, návody `docs/prikazy/`, panel 0.4.0 (Další příkazy, nápověda ⓘ, kontextová menu), firmware všech desek ve `firmware/` |
+| 2.13 | 2026-12-01 | po běhu 3 | `c937d33` | katalog příkazů: `help <prikaz>`, návody `docs/prikazy/`, panel 0.4.0 (Další příkazy, nápověda ⓘ, kontextová menu), firmware všech desek ve `firmware/` |
+| 2.14 | 2026-12-01 | po běhu 3 | od `c937d33` (= větev **`develop`**) | přesný odhad místa na micro:bitu, `flash` hlásí správnou desku, měření micro:bitu na MicroPythonu 2.1.1 |
 
 ## 3. Větve repozitáře
 
@@ -57,7 +58,7 @@ Historie je lineární: žádná větev se neslučovala, větve jsou jen značky
 | `R_D-2025/2026` | `1db3340` (2025-12-16) | 1.3 | stav pro běh 3 (školní rok 2025/2026) |
 | `code.py` | `6ff60d3` (2025-12-16) | 1.3 + ukázka | stav 1.3 s ukázkovým `code.py` (blikání LED) |
 | `main` | `9b968ad` (2026-04-19) | 1.6 | poslední verze s `copy.ps1`, výchozí větev na GitHubu |
-| `develop` | tag `v2.13` (2026-12-01) | 2.13 | současná šablona s `deska.py` |
+| `develop` | tag `v2.14` (2026-12-01) | 2.14 | současná šablona s `deska.py` |
 
 ---
 
@@ -320,7 +321,7 @@ Vznikla z praktického testu grafu na desce Pico:ed (CircuitPython 9.2.7).
 - Testy na desce: `check` na disku, který restart odemkne, i na trvale zamčeném. Nová volba testů `--board K:` (disk, port nebo jméno) pustí testy jen na vybraných deskách.
 - Celkem 229 testů šablony bez desky.
 
-### 2.13 – 2026-12-01 (větev `develop`)
+### 2.13 – 2026-12-01
 
 **Katalog příkazů: nápověda na jednom místě**
 
@@ -344,6 +345,20 @@ Vznikla z praktického testu grafu na desce Pico:ed (CircuitPython 9.2.7).
 - `cpy flash` odmítne soubor pro jiný čip, než má deska (RP2040 / RP2350) – zjistí ho z `boot_out.txt` ještě před přepnutím do bootloaderu, nebo z `INFO_UF2.TXT` na disku bootloaderu. Bootloader by takový soubor tiše ignoroval.
 - Celkem 248 testů šablony bez desky.
 
+### 2.14 – 2026-12-01 (větev `develop`)
+
+**micro:bit: nový firmware a přesný odhad místa**
+
+- Měření micro:bitu zopakovaná na MicroPythonu 2.1.1 (`MicroBit.md`): úložiště 160 bloků po 126 B dat, soubor zabere (velikost + délka jména + 3) / 126 bloků; volná RAM po startu 64 320 B, import knihovny asi o 1,5 kB víc než na 2.0.0; f-řetězce pořád nefungují; chyby přenosu nezmizely.
+- Odhad místa v `mpy list`, `mpy check` a `mpy upload` počítal režii souboru o 1 B menší a míchal bloky po 128 B s kapacitou v datových bajtech. Teď odpovídá desce přesně (ověřeno: odhad 3 019 B volna, zápis do plna 3 019 B).
+- `firmware/README.md`: tabulka souborů, u kterých deska není v názvu (MicroPython pro Pico platí i pro Pico:ed, mazací firmware podle čipu), varování, že nahrání firmwaru do micro:bitu smaže soubory.
+
+**Oprava: `cpy flash` hlásil jinou desku**
+
+- Po nahrání MicroPythonu do Pica `flash` napsal „Firmware nahrán: … Pico 2 W“ – čekal na jakýkoli disk CIRCUITPY a ten měla jiná připojená deska. Teď čeká na nový disk nebo port nahrávané desky a u MicroPythonu řekne, na kterém portu se ozvala.
+- Ověřeno na deskách: Pico 1.27.0 → 1.29.0 a micro:bit 2.0.0 → 2.1.1 z `firmware/`, HW testy 19/19 na obou.
+- Celkem 251 testů šablony bez desky.
+
 ---
 
 ## 7. Verze jednotlivých nástrojů
@@ -354,5 +369,5 @@ Vznikla z praktického testu grafu na desce Pico:ed (CircuitPython 9.2.7).
 | `copy.sh` | 2025-02-22 (2025-04-05) → 2025-04-05 → 2026-01-13 → nahrazen `deska.py` (2026-11-26) |
 | `setup.ps1` | 1.1 (2026-11-22) → 2.0 (2026-11-24) → 3.0 – 3.4 (2026-11-26) → 3.5 (2026-11-28) → 3.6 (2026-11-28) → 3.7 (2026-11-29) |
 | `setup.sh` | 3.0 (2026-11-26) → 3.2 – 3.5 (2026-11-26) → 3.6 (2026-11-28) → 3.7 (2026-11-29) |
-| `deska.py` | 2.0 – 2.4 (2026-11-26) → 2.5 – 2.6 (2026-11-27) → 2.7 – 2.8 (2026-11-28) → 2.9 (2026-11-29) → 2.10 – 2.12 (2026-11-30) → 2.13 (2026-12-01) |
+| `deska.py` | 2.0 – 2.4 (2026-11-26) → 2.5 – 2.6 (2026-11-27) → 2.7 – 2.8 (2026-11-28) → 2.9 (2026-11-29) → 2.10 – 2.12 (2026-11-30) → 2.13 – 2.14 (2026-12-01) |
 | MicroPython & CircuitPython Panel | 0.2.2 (2026-11-22) → 0.3.0 (2026-11-26) → 0.3.1 (2026-11-26) → 0.4.0 (2026-12-01) |
