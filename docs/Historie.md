@@ -8,13 +8,13 @@ Zdroj: git historie repozitáře [vsc_init_circuitPythonProject](https://github.
 
 ## 1. Číslování verzí
 
-Čísla verzí jsou **navržená zpětně** (2026-11-29) a vycházejí z čísel, která nesly samotné nástroje. V gitu je každá verze označená tagem `v1.0` … `v2.14` na posledním commitu dané verze, takže se lze ke kterékoli verzi vrátit (`git checkout v1.3`) nebo ji stáhnout jako ZIP z GitHubu (*Releases / Tags*).
+Čísla verzí jsou **navržená zpětně** (2026-11-29) a vycházejí z čísel, která nesly samotné nástroje. V gitu je každá verze označená tagem `v1.0` … `v2.15` na posledním commitu dané verze, takže se lze ke kterékoli verzi vrátit (`git checkout v1.3`) nebo ji stáhnout jako ZIP z GitHubu (*Releases / Tags*).
 
 | Řada | Období | Podle čeho | Hlavní nástroj |
 |---|---|---|---|
 | **0.x** | běh 1 | – (šablona ještě neexistovala) | editor Mu |
 | **1.x** | běh 2 a běh 3 | každé nové datum verze `copy.ps1` (`2025-02-22`, `2025-04-05`, `2025-04-27`, `2026-01-13`) = nová minor verze | `.vscode/copy.ps1` + Run on Save |
-| **2.x** | po běhu 3 (větev `develop`) | číslo `SCRIPT_VERSION` v `.vscode/deska.py` (2.0 – 2.14) | `.vscode/deska.py` (příkazy `cpy` a `mpy`) |
+| **2.x** | po běhu 3 (větev `develop`) | číslo `SCRIPT_VERSION` v `.vscode/deska.py` (2.0 – 2.15) | `.vscode/deska.py` (příkazy `cpy` a `mpy`) |
 
 Verze 1.7 a 1.8 jsou přechodné. Vznikly mezi poslední verzí `copy.ps1` a první verzí `deska.py`, kdy šablona používala sadu samostatných skriptů v PowerShellu. `deska.py` začala na 2.0, protože navázala na tyto skripty verze 1.x.
 
@@ -47,7 +47,8 @@ Verze 1.7 a 1.8 jsou přechodné. Vznikly mezi poslední verzí `copy.ps1` a prv
 | 2.11 | 2026-11-30 | po běhu 3 | `c7179ba` | `monitor` ukládá záznam `.txt`, `plot --file` ho nakreslí, `Ctrl+C` bez `Terminate batch job` |
 | 2.12 | 2026-11-30 | po běhu 3 | `e7f2918` | jména desek (`name`), výběr jménem, `identify` (blikání a jméno na displeji), `check` pozná disk jen pro čtení |
 | 2.13 | 2026-12-01 | po běhu 3 | `c937d33` | katalog příkazů: `help <prikaz>`, návody `docs/prikazy/`, panel 0.4.0 (Další příkazy, nápověda ⓘ, kontextová menu), firmware všech desek ve `firmware/` |
-| 2.14 | 2026-12-01 | po běhu 3 | od `c937d33` (= větev **`develop`**) | přesný odhad místa na micro:bitu, `flash` hlásí správnou desku, měření micro:bitu na MicroPythonu 2.1.1 |
+| 2.14 | 2026-12-01 | po běhu 3 | `f8f8ec2` | přesný odhad místa na micro:bitu, `flash` hlásí správnou desku, měření micro:bitu na MicroPythonu 2.1.1 |
+| 2.15 | 2026-12-01 | po běhu 3 | od `f8f8ec2` (= větev **`develop`**) | panel 0.4.1: Další příkazy a nápověda i po skrytí a novém zobrazení panelu |
 
 ## 3. Větve repozitáře
 
@@ -58,7 +59,7 @@ Historie je lineární: žádná větev se neslučovala, větve jsou jen značky
 | `R_D-2025/2026` | `1db3340` (2025-12-16) | 1.3 | stav pro běh 3 (školní rok 2025/2026) |
 | `code.py` | `6ff60d3` (2025-12-16) | 1.3 + ukázka | stav 1.3 s ukázkovým `code.py` (blikání LED) |
 | `main` | `9b968ad` (2026-04-19) | 1.6 | poslední verze s `copy.ps1`, výchozí větev na GitHubu |
-| `develop` | tag `v2.14` (2026-12-01) | 2.14 | současná šablona s `deska.py` |
+| `develop` | tag `v2.15` (2026-12-01) | 2.15 | současná šablona s `deska.py` |
 
 ---
 
@@ -345,7 +346,7 @@ Vznikla z praktického testu grafu na desce Pico:ed (CircuitPython 9.2.7).
 - `cpy flash` odmítne soubor pro jiný čip, než má deska (RP2040 / RP2350) – zjistí ho z `boot_out.txt` ještě před přepnutím do bootloaderu, nebo z `INFO_UF2.TXT` na disku bootloaderu. Bootloader by takový soubor tiše ignoroval.
 - Celkem 248 testů šablony bez desky.
 
-### 2.14 – 2026-12-01 (větev `develop`)
+### 2.14 – 2026-12-01
 
 **micro:bit: nový firmware a přesný odhad místa**
 
@@ -359,6 +360,13 @@ Vznikla z praktického testu grafu na desce Pico:ed (CircuitPython 9.2.7).
 - Ověřeno na deskách: Pico 1.27.0 → 1.29.0 a micro:bit 2.0.0 → 2.1.1 z `firmware/`, HW testy 19/19 na obou.
 - Celkem 251 testů šablony bez desky.
 
+### 2.15 – 2026-12-01 (větev `develop`)
+
+**Oprava panelu 0.4.1**
+
+- Po první instalaci (testovací prostředí studenta, `setup.bat`) panel ukazoval jen základní tlačítka – bez Dalších příkazů, nápovědy ⓘ a nových menu; po restartu VS Code už fungoval. Příčina: VS Code obsah skrytého postranního panelu zahodí a při dalším zobrazení ho načte znovu, ale panel posílal katalog příkazů jen při prvním načtení. Panel 0.4.1 pošle tlačítka, desky i katalog pokaždé.
+- `deska.py` se nemění (jen číslo verze).
+
 ---
 
 ## 7. Verze jednotlivých nástrojů
@@ -369,5 +377,5 @@ Vznikla z praktického testu grafu na desce Pico:ed (CircuitPython 9.2.7).
 | `copy.sh` | 2025-02-22 (2025-04-05) → 2025-04-05 → 2026-01-13 → nahrazen `deska.py` (2026-11-26) |
 | `setup.ps1` | 1.1 (2026-11-22) → 2.0 (2026-11-24) → 3.0 – 3.4 (2026-11-26) → 3.5 (2026-11-28) → 3.6 (2026-11-28) → 3.7 (2026-11-29) |
 | `setup.sh` | 3.0 (2026-11-26) → 3.2 – 3.5 (2026-11-26) → 3.6 (2026-11-28) → 3.7 (2026-11-29) |
-| `deska.py` | 2.0 – 2.4 (2026-11-26) → 2.5 – 2.6 (2026-11-27) → 2.7 – 2.8 (2026-11-28) → 2.9 (2026-11-29) → 2.10 – 2.12 (2026-11-30) → 2.13 – 2.14 (2026-12-01) |
-| MicroPython & CircuitPython Panel | 0.2.2 (2026-11-22) → 0.3.0 (2026-11-26) → 0.3.1 (2026-11-26) → 0.4.0 (2026-12-01) |
+| `deska.py` | 2.0 – 2.4 (2026-11-26) → 2.5 – 2.6 (2026-11-27) → 2.7 – 2.8 (2026-11-28) → 2.9 (2026-11-29) → 2.10 – 2.12 (2026-11-30) → 2.13 – 2.15 (2026-12-01) |
+| MicroPython & CircuitPython Panel | 0.2.2 (2026-11-22) → 0.3.0 (2026-11-26) → 0.3.1 (2026-11-26) → 0.4.0 – 0.4.1 (2026-12-01) |
