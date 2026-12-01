@@ -374,9 +374,24 @@ def offline_tests(proj):
     R.start("Bez desky: napoveda, devices, chybne prikazy")
     rc, out = run(proj, "help")
     R.check("deska.py help", rc == 0 and "mpy <prikaz>" in out, out)
+    rc, out = run(proj, "commands", "--json")
+    try:
+        cat = json.loads(out)
+        ok = rc == 0 and cat["version"] == 1 and any(c["name"] == "identify" for c in cat["commands"])
+    except ValueError:
+        ok = False
+    R.check("deska.py commands --json -> katalog pro panel", ok, out[:500])
     for tool in ("mpy", "cpy"):
         rc, out = run(proj, tool, "help")
         R.check(f"{tool} help", rc == 0 and "Pouziti:" in out and "files" in out, out)
+        rc, out = run(proj, tool, "help", "upload")
+        rc2, out2 = run(proj, tool, "upload", "--help")
+        R.check(f"{tool} help upload a {tool} upload --help -> podrobna napoveda",
+                rc == 0 and rc2 == 0 and "Podrobny navod: docs/prikazy/upload.md" in out and out == out2, out + out2)
+        rc, out = run(proj, tool, "help", "blink")
+        R.check(f"{tool} help <zkratka> -> napoveda k prikazu", rc == 0 and f"{tool} identify" in out, out)
+        rc, out = run(proj, tool, "help", "neexistuje")
+        R.check(f"{tool} help <neznamy> -> chyba", rc == 1 and "Neznamy prikaz" in out, out)
         rc, out = run(proj, tool, "neexistuje")
         R.check(f"{tool} neznamy prikaz -> chyba", rc == 1 and "Neznamy prikaz" in out, out)
         rc, out = run(proj, tool, "files", "--blbost")

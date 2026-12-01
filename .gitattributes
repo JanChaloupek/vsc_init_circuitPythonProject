@@ -6,3 +6,8 @@
 *.bat text eol=crlf
 *.cmd text eol=crlf
 *.ps1 text eol=crlf
+
+# Firmware desek (firmware/) se nesmi menit ani o bajt - zadny prevod koncu radku.
+# .hex (micro:bit) je text, ale git by mu na Windows (core.autocrlf) zmenil LF na CRLF.
+*.uf2 binary
+*.hex -text

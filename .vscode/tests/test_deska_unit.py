@@ -1320,6 +1320,148 @@ class BoardNameTest(unittest.TestCase):
             self.cmd("mpy", "", "Robot1")
 
 
+class CatalogTest(unittest.TestCase):
+    """Katalog prikazu (COMMANDS_DOC): odpovida tabulkam prikazu a voleb, z nej
+    vznika napoveda v terminalu, JSON pro panel a navody docs/prikazy/."""
+
+    TABLES = {"cpy": D.CPY_COMMANDS, "mpy": D.MPY_COMMANDS}
+    IN_MAIN = {"help", "devices"}           # zpracuje main(), nejsou v tabulkach
+
+    def test_kazdy_prikaz_ma_popis(self):
+        for tool, table in self.TABLES.items():
+            for name in table:
+                with self.subTest(tool=tool, prikaz=name):
+                    self.assertIsNotNone(D.catalog_entry(name, tool), "chybi v COMMANDS_DOC")
+
+    def test_katalog_jen_existujici_prikazy(self):
+        for c in D.COMMANDS_DOC:
+            for tool in c["tools"]:
+                names = [c["name"], *(D.per_tool(c.get("aliases", {}), tool) or [])]
+                for n in names:
+                    with self.subTest(tool=tool, prikaz=n):
+                        self.assertTrue(n in self.TABLES[tool] or n in self.IN_MAIN)
+
+    def test_volby_popsane_a_povolene(self):
+        for tool, table in self.TABLES.items():
+            for name, (_fn, allowed) in table.items():
+                c = D.catalog_entry(name, tool)
+                documented = {o["flag"].lstrip("-") for o in D.cmd_options(c, tool)}
+                with self.subTest(tool=tool, prikaz=name):
+                    self.assertEqual(set(allowed) - documented, set(), "volba bez popisu")
+                    self.assertEqual(documented - set(allowed), set(), "popsana volba, kterou prikaz nebere")
+
+    def test_nebezpecne_prikazy_maji_otazku(self):
+        for c in D.COMMANDS_DOC:
+            if c.get("danger"):
+                for tool in c["tools"]:
+                    with self.subTest(prikaz=c["name"], tool=tool):
+                        self.assertIn(c["danger"], ("data", "firmware"))
+                        self.assertTrue(D.per_tool(c.get("confirm"), tool))
+
+    def test_napoveda_v_terminalu_bez_diakritiky(self):
+        for tool in ("cpy", "mpy"):
+            texty = [D.help_overview(tool)] + [D.help_command(c, tool) for c in D.COMMANDS_DOC if tool in c["tools"]]
+            for t in texty:
+                with self.subTest(tool=tool, zacatek=t[:30]):
+                    t.encode("ascii")
+                    self.assertNotIn("**", t)
+                    self.assertNotIn("`", t)
+
+    def test_json_pro_panel(self):
+        data = json.loads(json.dumps(D.commands_json()))
+        self.assertEqual({g["id"] for g in data["groups"]}, {c["group"] for c in D.COMMANDS_DOC})
+        basic = {c["basic"] for c in data["commands"] if c["basic"]}
+        self.assertEqual(basic, {b[0] for b in D.PANEL_BUTTONS}, "kazde tlacitko panelu ma prikaz v katalogu")
+        for c in data["commands"]:
+            with self.subTest(tool=c["tool"], prikaz=c["name"]):
+                self.assertTrue(c["short"] and c["text"] and c["doc"].endswith(c["name"] + ".md"))
+                if c["param"] and c["param"].get("choices") not in (None, "devices"):
+                    self.assertIsInstance(c["param"]["choices"], list)
+
+    def test_navody_odpovidaji_katalogu(self):
+        """docs/prikazy/ v sablone = vystup deska.py docs (jinak: python .vscode/deska.py docs)."""
+        folder = VSCODE.parent / D.DOCS_DIR_REL
+        want = D.docs_files()
+        have = {p.name: p.read_text(encoding="utf-8") for p in folder.glob("*.md")}
+        self.assertEqual(sorted(have), sorted(want))
+        for name, text in want.items():
+            with self.subTest(soubor=name):
+                self.assertEqual(have[name], text, "spust: python .vscode/deska.py docs")
+
+
+class FirmwareTest(unittest.TestCase):
+    """cpy flash: soubor UF2 musi byt pro cip desky (RP2040 / RP2350). Overuje se na
+    skutecnych souborech ve firmware/ sablony a na umele vyrobenych blocich."""
+
+    FW = VSCODE.parent / "firmware"
+
+    @staticmethod
+    def blok(family=None, end=0x0AB16F30):
+        import struct
+        flags = 0x2000 if family else 0
+        b = struct.pack("<8I", 0x0A324655, 0x9E5D5157, flags, 0, 256, 0, 1, family or 0)
+        return b + bytes(476) + struct.pack("<I", end)
+
+    def soubor(self, data):
+        d = tempfile.TemporaryDirectory()
+        self.addCleanup(d.cleanup)
+        p = Path(d.name) / "x.uf2"
+        p.write_bytes(data)
+        return p
+
+    def test_rodiny_cipu(self):
+        self.assertEqual(D.uf2_chips(self.soubor(self.blok(0xE48BFF56) * 2)), {"RP2040"})
+        self.assertEqual(D.uf2_chips(self.soubor(self.blok(0xE48BFF59))), {"RP2350"})
+        self.assertEqual(D.uf2_chips(self.soubor(self.blok(0xE48BFF56) + self.blok(0xE48BFF57))),
+                         {"RP2040", "RP2350"})              # univerzalni (absolute bloky bere RP2350)
+        self.assertEqual(D.uf2_chips(self.soubor(self.blok(0x12345678))), set())
+
+    def test_neni_uf2(self):
+        self.assertIsNone(D.uf2_chips(self.soubor(b"x" * 100)))
+        self.assertIsNone(D.uf2_chips(self.soubor(self.blok(0xE48BFF56, end=0))))
+        with self.assertRaises(D.CpyError):
+            D.check_uf2_for(self.soubor(b"x" * 512), "RP2040")
+
+    def test_spatny_cip_odmitne(self):
+        p = self.soubor(self.blok(0xE48BFF56))
+        D.check_uf2_for(p, "RP2040")
+        D.check_uf2_for(p, None)                            # cip nevime - nekontroluje se
+        with self.assertRaises(D.CpyError) as e:
+            D.check_uf2_for(p, "RP2350")
+        self.assertIn("firmware/README.md", str(e.exception))
+
+    def test_cip_z_desky(self):
+        self.assertEqual(D.board_line_chip("Adafruit CircuitPython 10.0.3; Raspberry Pi Pico 2 W with rp2350a"), "RP2350")
+        self.assertEqual(D.board_line_chip("...; ELECFREAKS PICO:ED with rp2040"), "RP2040")
+        self.assertIsNone(D.board_line_chip(""))
+        d = tempfile.TemporaryDirectory()
+        self.addCleanup(d.cleanup)
+        (Path(d.name) / "INFO_UF2.TXT").write_text("UF2 Bootloader v1.0\nModel: Raspberry Pi RP2350\nBoard-ID: RP2350\n")
+        self.assertEqual(D.boot_drive_chip(Path(d.name)), "RP2350")
+        (Path(d.name) / "INFO_UF2.TXT").write_text("UF2 Bootloader v3.0\nModel: Raspberry Pi RP2\nBoard-ID: RPI-RP2\n")
+        self.assertEqual(D.boot_drive_chip(Path(d.name)), "RP2040")
+
+    def test_firmware_sablony(self):
+        """Kazdy .uf2 ve firmware/ je platny a pro cip podle jmena desky; README ho uvadi."""
+        if not self.FW.is_dir():
+            self.skipTest("sablona nema slozku firmware/")
+        readme = (self.FW / "README.md").read_text(encoding="utf-8")
+        rp2350 = ("pico2", "PICO2", "2350")
+        for p in sorted(self.FW.glob("*.uf2")):
+            with self.subTest(soubor=p.name):
+                chips = D.uf2_chips(p)
+                self.assertIsNotNone(chips)
+                if p.name == "flash_nuke.uf2":
+                    self.assertEqual(chips, {"RP2040", "RP2350"})
+                elif any(k in p.name for k in rp2350):
+                    self.assertEqual(chips, {"RP2350"})
+                else:
+                    self.assertEqual(chips, {"RP2040"})
+                self.assertIn(p.name, readme)
+        for p in self.FW.glob("*.hex"):
+            self.assertIn(p.name, readme)
+
+
 class IdentifyTest(unittest.TestCase):
     """cpy/mpy identify: text pro displej a kod, ktery se posle na desku."""
 
